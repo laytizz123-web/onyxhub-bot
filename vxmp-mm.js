@@ -4483,6 +4483,8 @@ const tools = (() => {
     invites: {}, // inviter id -> { joins, left }
     invitedBy: {}, // member id -> inviter id
     idle: {}, // ticket channel id -> { warnAt, msgId }
+    tks: {}, // /ticket channel id -> { type, user, n, at, claimed }
+    tkN: 0,
     voc: { hubs: [], rooms: {} },
     setup: { items: [], voiceItems: [], levelRoles: [], autoWelcome: false },
     cfg: {
@@ -4493,6 +4495,7 @@ const tools = (() => {
       suggest: { channelId: "" },
       translate: { on: true },
       tickets: { inactiveH: 48, closeH: 24 }, // 0 = no automatic closing
+      ticketsys: { types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
       commandsOnly: { channels: [] },
       eco: { shop: [], perMessage: 2, dailyMin: 100, dailyMax: 200 },
       values: { overrides: {}, panels: [] },
@@ -4571,10 +4574,18 @@ const tools = (() => {
     next.indexStats = { ...base.indexStats, ...(raw.indexStats || {}) };
     if (!Array.isArray(next.voc.hubs)) next.voc.hubs = [];
     if (!next.voc.rooms || typeof next.voc.rooms !== "object") next.voc.rooms = {};
-    for (const key of ["xp", "warns", "polls", "giveaways", "locks", "claims", "crosstrades", "vouches", "scams", "idle", "staffStats", "coins", "daily", "invites", "invitedBy"]) if (!next[key] || typeof next[key] !== "object") next[key] = {};
+    for (const key of ["xp", "warns", "polls", "giveaways", "locks", "claims", "crosstrades", "vouches", "scams", "idle", "staffStats", "coins", "daily", "invites", "invitedBy", "tks"]) if (!next[key] || typeof next[key] !== "object") next[key] = {};
     for (const [group, keys] of [[next.setup, ["items", "voiceItems", "levelRoles"]], [next.cfg.levels, ["rewards", "ignored"]]]) for (const k of keys) if (!Array.isArray(group[k])) group[k] = [];
     for (const [k, v] of Object.entries(next.vouches)) if (!Array.isArray(v)) delete next.vouches[k];
     if (!Number.isFinite(next.vouchN)) next.vouchN = 0;
+    if (!Number.isFinite(next.tkN)) next.tkN = 0;
+    {
+      const ts = next.cfg.ticketsys;
+      ts.panel = { ...base.cfg.ticketsys.panel, ...(ts.panel && typeof ts.panel === "object" ? ts.panel : {}) };
+      if (!Array.isArray(ts.panels)) ts.panels = [];
+      if (!Array.isArray(ts.types)) ts.types = [];
+      ts.types = ts.types.filter((x) => x && typeof x === "object" && x.id && x.name).map((x) => ({ emoji: "🎫", description: "", message: "", color: "", categoryId: "", prefix: "ticket", max: 1, ping: true, ...x, roles: Array.isArray(x.roles) ? x.roles.filter((r) => typeof r === "string") : [], questions: Array.isArray(x.questions) ? x.questions.filter((q) => q && q.label).slice(0, 5) : [] }));
+    }
     db = next;
     syncLadder();
   }
@@ -5105,6 +5116,55 @@ const tools = (() => {
           .addBooleanOption((o) => o.setName("etoiles").setDescription(t("Afficher les petites étoiles", "Show the little sparkles")))
           .addBooleanOption((o) => o.setName("reset").setDescription(t("Tout remettre comme à l'origine", "Back to the original look")))
       ),
+      // the server's own ticket system, set up from A to Z
+      D(
+        P.ManageMessages,
+        cmd("ticket", t("Ton système de tickets : types, questions, staff, panel, tout se règle", "Your ticket system: types, questions, staff, panel, everything is yours"))
+          .addSubcommand((s) => s.setName("creer").setDescription(t("Créer un type de ticket (ex : Support, Partenariat, Signalement)", "Make a kind of ticket")).addStringOption((o) => o.setName("nom").setDescription(t("Le nom du type, ex : Support", "The name, e.g. Support")).setRequired(true).setMaxLength(80)).addStringOption((o) => o.setName("emoji").setDescription(t("L'emoji du bouton, ex : 🛠️", "The button emoji")).setMaxLength(40)).addStringOption((o) => o.setName("description").setDescription(t("Une phrase affichée sur le panel", "A line shown on the panel")).setMaxLength(100)))
+          .addSubcommand((s) =>
+            s
+              .setName("modifier")
+              .setDescription(t("Changer un type : nom, emoji, message, couleur, catégorie, limite…", "Change a kind: name, emoji, message, colour, category, limit…"))
+              .addStringOption((o) => o.setName("type").setDescription(t("Le type de ticket", "The kind of ticket")).setRequired(true).setAutocomplete(true))
+              .addStringOption((o) => o.setName("nom").setDescription(t("Nouveau nom", "New name")).setMaxLength(80))
+              .addStringOption((o) => o.setName("emoji").setDescription(t("Nouvel emoji", "New emoji")).setMaxLength(40))
+              .addStringOption((o) => o.setName("description").setDescription(t("La phrase du panel", "The panel line")).setMaxLength(100))
+              .addStringOption((o) => o.setName("message").setDescription(t("Le message dans le ticket ({user} {server} {type}, \\n = à la ligne)", "The message in the ticket ({user} {server} {type})")).setMaxLength(2000))
+              .addStringOption((o) => o.setName("couleur").setDescription(t("Couleur, ex : #8f63ff", "Colour, e.g. #8f63ff")).setMaxLength(7))
+              .addChannelOption((o) => o.setName("categorie").setDescription(t("La catégorie où les tickets s'ouvrent", "The category where tickets open")).addChannelTypes(ChannelType.GuildCategory))
+              .addStringOption((o) => o.setName("prefixe").setDescription(t("Début du nom des salons, ex : support", "Start of the channel names")).setMaxLength(20))
+              .addIntegerOption((o) => o.setName("limite").setDescription(t("Tickets ouverts max par membre (0 = sans limite)", "Max open tickets per member (0 = no limit)")).setMinValue(0).setMaxValue(10))
+              .addBooleanOption((o) => o.setName("ping_staff").setDescription(t("Mentionner le staff à l'ouverture", "Mention the staff on opening")))
+          )
+          .addSubcommand((s) =>
+            s
+              .setName("question")
+              .setDescription(t("Les questions posées avant l'ouverture (5 max)", "The questions asked before opening (5 max)"))
+              .addStringOption((o) => o.setName("type").setDescription(t("Le type de ticket", "The kind of ticket")).setRequired(true).setAutocomplete(true))
+              .addStringOption((o) => o.setName("action").setDescription(t("Ajouter, retirer ou tout vider", "Add, remove or clear")).setRequired(true).addChoices({ name: t("ajouter", "add"), value: "ajouter" }, { name: t("retirer", "remove"), value: "retirer" }, { name: t("tout vider", "clear"), value: "vider" }))
+              .addStringOption((o) => o.setName("texte").setDescription(t("La question, ex : Quel est ton problème ?", "The question")).setMaxLength(45))
+              .addBooleanOption((o) => o.setName("obligatoire").setDescription(t("Réponse obligatoire (oui par défaut)", "Answer required (yes by default)")))
+              .addBooleanOption((o) => o.setName("longue").setDescription(t("Grande zone de texte", "Big text box")))
+              .addIntegerOption((o) => o.setName("numero").setDescription(t("Le numéro de la question à retirer", "The number of the question to remove")).setMinValue(1).setMaxValue(5))
+          )
+          .addSubcommand((s) => s.setName("staff").setDescription(t("Ajouter ou retirer un rôle staff d'un type", "Add or remove a staff role of a kind")).addStringOption((o) => o.setName("type").setDescription(t("Le type de ticket", "The kind of ticket")).setRequired(true).setAutocomplete(true)).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle (re-cliquer = retirer)", "The role (again = remove)")).setRequired(true)))
+          .addSubcommand((s) =>
+            s
+              .setName("panel")
+              .setDescription(t("Régler et poster le panel d'ouverture", "Set up and post the opening panel"))
+              .addChannelOption((o) => o.setName("salon").setDescription(t("Où poster (vide = ici)", "Where to post (empty = here)")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+              .addStringOption((o) => o.setName("titre").setDescription(t("Titre du panel (« défaut » = remettre)", "Panel title")).setMaxLength(256))
+              .addStringOption((o) => o.setName("texte").setDescription(t("Texte du panel", "Panel text")).setMaxLength(2000))
+              .addStringOption((o) => o.setName("image").setDescription(t("Lien d'une image (« aucune » = retirer)", "Picture link")).setMaxLength(500))
+              .addStringOption((o) => o.setName("couleur").setDescription(t("Couleur, ex : #8f63ff", "Colour")).setMaxLength(7))
+              .addStringOption((o) => o.setName("style").setDescription(t("Boutons ou menu déroulant", "Buttons or drop-down")).addChoices({ name: t("boutons", "buttons"), value: "buttons" }, { name: t("menu déroulant", "drop-down"), value: "menu" }))
+              .addBooleanOption((o) => o.setName("poster").setDescription(t("Poster le panel (non = juste enregistrer)", "Post the panel (no = just save)")))
+          )
+          .addSubcommand((s) => s.setName("supprimer").setDescription(t("Supprimer un type de ticket", "Delete a kind of ticket")).addStringOption((o) => o.setName("type").setDescription(t("Le type de ticket", "The kind of ticket")).setRequired(true).setAutocomplete(true)))
+          .addSubcommand((s) => s.setName("liste").setDescription(t("Voir tes types de tickets", "See your kinds of tickets")))
+          .addSubcommand((s) => s.setName("ajouter").setDescription(t("Ajouter un membre à ce ticket", "Add a member to this ticket")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)))
+          .addSubcommand((s) => s.setName("retirer-membre").setDescription(t("Retirer un membre de ce ticket", "Remove a member from this ticket")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)))
+      ),
       // the backgrounds of the pictures
       D(
         P.ManageGuild,
@@ -5488,7 +5548,7 @@ const tools = (() => {
     }
     return out.filter((c) => !MM_ONLY.has(c.name));
   }
-  const NAMES = new Set(["rank", "leaderboard", "levels", "xp", "ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "clearwarns", "clear", "welcome", "rolepanel", "poll", "giveaway", "suggest", "suggestions", "8ball", "coinflip", "dice", "avatar", "userinfo", "serverinfo", "ping", "help", "logs", "security", "setup", "quiz", "autoquiz", "lock", "unlock", "ticketpanel", "apps", "vouch", "vouchadmin", "vocadmin", "antilink", "antispam", "traduction", "reglement", "scam", "scamcheck", "tickets", "commandsonly", "antibadwords", "mmstats", "coins", "ecoadmin", "morpion", "puissance4", "emoji", "supporter", "dashboard", "pingroles", "salons", "fonds", "theme", "comptage", "compteurs", "invites"]);
+  const NAMES = new Set(["rank", "leaderboard", "levels", "xp", "ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "clearwarns", "clear", "welcome", "rolepanel", "poll", "giveaway", "suggest", "suggestions", "8ball", "coinflip", "dice", "avatar", "userinfo", "serverinfo", "ping", "help", "logs", "security", "setup", "quiz", "autoquiz", "lock", "unlock", "ticketpanel", "apps", "vouch", "vouchadmin", "vocadmin", "antilink", "antispam", "traduction", "reglement", "scam", "scamcheck", "tickets", "commandsonly", "antibadwords", "mmstats", "coins", "ecoadmin", "morpion", "puissance4", "emoji", "supporter", "dashboard", "pingroles", "salons", "fonds", "theme", "comptage", "compteurs", "invites", "ticket"]);
 
   /* ---------- command handlers ---------- */
   const H = {};
@@ -7245,7 +7305,7 @@ const tools = (() => {
       [t("🧹 Messages", "🧹 Messages"), "`/clear`", P.ManageMessages],
       [t("🔒 Salons", "🔒 Channels"), "`/lock` `/unlock` `/vocadmin create` `/vocadmin hub`", P.ManageChannels],
       [t("🎭 Rôles", "🎭 Roles"), "`/rolepanel`", P.ManageRoles],
-      [t("⚙️ Réglages", "⚙️ Settings"), "`/welcome` `/giveaway` `/suggestions` `/logs` `/security` `/antilink` `/antispam` `/ticketpanel` `/apps` `/traduction`", P.ManageGuild],
+      [t("⚙️ Réglages", "⚙️ Settings"), "`/welcome` `/giveaway` `/suggestions` `/logs` `/security` `/antilink` `/antispam` `/ticket` `/ticketpanel` `/apps` `/traduction`", P.ManageGuild],
       [t("💳 PayPal (staff)", "💳 PayPal (staff)"), "`/paypal`", P.ManageMessages],
       [t("🛡️ Modération+", "🛡️ Moderation+"), "`/scam` `/antibadwords` `/commandsonly` `/tickets` `/ecoadmin` `/comptage` `/compteurs`", P.ManageGuild],
       [t("👑 Admin", "👑 Admin"), MM_ON ? "`/setup` `/reglement` `/panel` `/access` `/tiers`" : "`/setup` `/reglement`", P.Administrator],
@@ -7414,7 +7474,7 @@ const tools = (() => {
   };
 
   /* ---------- translation in tickets: English -> French and French -> English, in small grey text under the message ---------- */
-  const TICKET_TOPICS = ["mm-ticket:", "ct-ticket:", "ix-ticket:", "app-ticket:"];
+  const TICKET_TOPICS = ["mm-ticket:", "ct-ticket:", "ix-ticket:", "app-ticket:", "tk-ticket:"];
   const isTicket = (channel) => TICKET_TOPICS.some((p) => String(channel?.topic || "").startsWith(p));
   /* Google's free endpoint: detects the language and translates. Returns { lang, text } or null. */
   let translateWarnAt = 0;
@@ -9387,6 +9447,36 @@ const tools = (() => {
     "index.prices": (v) => (isMap(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => INDEXES.some((x) => x.id === k)).map(([k, p]) => [k, String(p || "").trim().slice(0, 60)]).filter(([, p]) => p)) : undefined),
   };
   SHAPES["index.cautions"] = SHAPES["index.prices"];
+  const hexOr = (c) => (/^#[0-9a-f]{6}$/i.test(String(c || "").trim()) ? String(c).trim().toLowerCase() : "");
+  SHAPES["ticketsys.types"] = (v) => {
+    if (!Array.isArray(v)) return undefined;
+    const seen = new Set();
+    return v
+      .map((x) => {
+        const name = String(x?.name || "").trim().slice(0, 80);
+        let id = String(x?.id || "").replace(/[^a-z0-9-]/g, "").slice(0, 24) || name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "ticket";
+        for (let n = 2; seen.has(id); n++) id = `${id.replace(/-\d+$/, "")}-${n}`;
+        seen.add(id);
+        return {
+          id,
+          name,
+          emoji: String(x?.emoji || "").trim().slice(0, 40) || "🎫",
+          description: String(x?.description || "").slice(0, 100),
+          message: String(x?.message || "").slice(0, 4000),
+          color: hexOr(x?.color),
+          categoryId: String(x?.categoryId || "").replace(/\D/g, ""),
+          roles: ids(x?.roles).slice(0, 25),
+          questions: (Array.isArray(x?.questions) ? x.questions : []).map((q) => ({ label: String(q?.label || "").trim().slice(0, 45), required: q?.required !== false, long: Boolean(q?.long) })).filter((q) => q.label).slice(0, 5),
+          prefix: String(x?.prefix || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "ticket",
+          max: Math.max(0, Math.min(10, Math.round(Number(x?.max ?? 1) || 0))),
+          ping: x?.ping !== false,
+        };
+      })
+      .filter((x) => x.name)
+      .slice(0, 25);
+  };
+  SHAPES["ticketsys.panel"] = (v) => (isMap(v) ? { title: String(v.title || "").slice(0, 256), description: String(v.description || "").slice(0, 4000), color: hexOr(v.color), image: /^https?:\/\//.test(String(v.image || "")) ? String(v.image).slice(0, 500) : "", style: v.style === "menu" ? "menu" : "buttons" } : undefined);
+  SHAPES["ticketsys.panels"] = () => undefined; // the posted panels are kept by the bot
   SHAPES["pings.off"] = (v) => (Array.isArray(v) ? [...new Set(v.map(String).filter((id) => PINGS.some((p) => p.id === id)))] : undefined);
   SHAPES["pings.roles"] = (v) => (isMap(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => PINGS.some((p) => p.id === k)).map(([k, r]) => [k, String(r || "").replace(/\D/g, "")]).filter(([, r]) => r)) : undefined);
   function cleanSection(section, input) {
@@ -9527,7 +9617,15 @@ const tools = (() => {
       if (body.section === "index") for (const ix of INDEXES) refreshIndexPanels(ix).catch(() => {});
       if (body.section === "pings") refreshPingPanels().catch(() => {});
       if (body.section === "theme") gfx.setTheme(db.cfg.theme);
+      if (body.section === "ticketsys") await refreshTkPanels().catch(() => 0);
       return send(res, 200, { ok: true, cfg: db.cfg[body.section] });
+    }
+    if (url.pathname === "/api/ticketpanel") {
+      const channel = client?.channels?.cache?.get?.(String(body.channelId || ""));
+      if (!channel?.send) return send(res, 400, { error: t("Choisis un salon textuel.", "Pick a text channel.") });
+      if (!TK().types.length) return send(res, 400, { error: t("Crée d'abord au moins un type de ticket.", "Make at least one kind of ticket first.") });
+      const m = await postTkPanel(channel);
+      return m ? send(res, 200, { ok: true, cfg: db.cfg.ticketsys }) : send(res, 400, { error: t("Je n'ai pas pu poster dans ce salon (permissions ?).", "I could not post in this channel (permissions?).") });
     }
     if (url.pathname === "/api/pings") {
       const guild = client?.guilds?.cache?.first?.();
@@ -10168,6 +10266,248 @@ const tools = (() => {
     return i.editReply(preview ? { content, files: [new AttachmentBuilder(preview, { name: "apercu.png" })] } : { content });
   };
 
+  /* ---------- /ticket: a ticket system set up entirely by the server (types, questions, staff, panel) ---------- */
+  const TK = () => db.cfg.ticketsys;
+  const tkType = (id) => TK().types.find((x) => x.id === id) || null;
+  const tkHex = (c, d = 0x8f63ff) => (/^#[0-9a-f]{6}$/i.test(c || "") ? parseInt(c.slice(1), 16) : d);
+  const tkSlug = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "ticket";
+  const tkFill = (text, member, type) => String(text || "").replaceAll("{user}", `${member}`).replaceAll("{server}", member.guild?.name || "").replaceAll("{type}", type?.name || "");
+  const newTkType = (name, emoji = "🎫", description = "") => {
+    const base = tkSlug(name);
+    let id = base;
+    for (let n = 2; tkType(id); n++) id = `${base}-${n}`;
+    return { id, name: String(name).slice(0, 80), emoji: emoji || "🎫", description: String(description || "").slice(0, 100), message: t("Bonjour {user} ! Explique-nous ta demande, le staff va te répondre au plus vite.", "Hello {user}! Tell us what you need, the staff will answer soon."), color: "", categoryId: "", roles: [], questions: [], prefix: tkSlug(name).slice(0, 12), max: 1, ping: true };
+  };
+  /* the panel people use to open a ticket */
+  function tkPanelBody() {
+    const cfg = TK();
+    const e = embed(tkHex(cfg.panel.color)).setTitle(cfg.panel.title || t("🎫  Ouvrir un ticket", "🎫  Open a ticket")).setDescription(cfg.panel.description || t("Choisis le type de ticket qui correspond à ta demande. Un salon privé s'ouvre avec le staff.", "Pick the kind of ticket that fits your request. A private channel opens with the staff."));
+    if (cfg.types.length) e.addFields(cfg.types.slice(0, 25).map((x) => ({ name: `${x.emoji} ${x.name}`, value: x.description || "​", inline: cfg.types.length > 3 })));
+    if (/^https?:\/\//.test(cfg.panel.image || "")) e.setImage(cfg.panel.image);
+    if (!cfg.types.length) return { embeds: [e.setFooter({ text: t("Aucun type de ticket : ajoute-en avec /ticket creer", "No ticket type: add some with /ticket creer") })], components: [] };
+    let components;
+    if (cfg.panel.style === "menu" || cfg.types.length > 10) {
+      components = [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId("tk:pick").setPlaceholder(t("Choisis le type de ticket", "Pick the kind of ticket")).addOptions(cfg.types.slice(0, 25).map((x) => ({ label: x.name.slice(0, 100), value: x.id, description: (x.description || "").slice(0, 100) || undefined, emoji: x.emoji || undefined }))))];
+    } else {
+      const buttons = cfg.types.map((x) => new ButtonBuilder().setCustomId(`tk:open:${x.id}`).setLabel(x.name.slice(0, 80)).setEmoji(x.emoji || "🎫").setStyle(ButtonStyle.Primary));
+      components = [];
+      for (let k = 0; k < buttons.length; k += 5) components.push(new ActionRowBuilder().addComponents(buttons.slice(k, k + 5)));
+    }
+    return { embeds: [e], components, allowedMentions: { parse: [] } };
+  }
+  async function refreshTkPanels() {
+    const cfg = TK();
+    let n = 0;
+    for (const p of [...cfg.panels]) {
+      const channel = await Promise.resolve(client?.channels?.fetch?.(p.channelId)).catch(() => null);
+      const message = channel ? await Promise.resolve(channel.messages?.fetch?.(p.msgId)).catch(() => null) : null;
+      if (!message) {
+        if (channel) cfg.panels = cfg.panels.filter((x) => x !== p);
+        continue;
+      }
+      if (await message.edit(tkPanelBody()).then(() => true).catch(() => false)) n++;
+    }
+    save();
+    return n;
+  }
+  async function postTkPanel(channel) {
+    const m = await Promise.resolve(channel?.send?.(tkPanelBody())).catch(() => null);
+    if (!m?.id) return null;
+    TK().panels = [...TK().panels, { channelId: channel.id, msgId: m.id }].slice(-10);
+    save(true);
+    return m;
+  }
+  const tkIsStaff = (member, type) => Boolean(member?.permissions?.has?.(P.ManageGuild) || (type?.roles || []).some((r) => member?.roles?.cache?.has?.(r)));
+  /* opening: the questions first (if any), then the private channel */
+  async function tkOpen(i, typeId) {
+    const type = tkType(typeId);
+    if (!type) return reply(i, no(t("Ce type de ticket n'existe plus.", "This kind of ticket no longer exists.")));
+    const mine = Object.entries(db.tks).filter(([ch, x]) => x.user === i.user.id && x.type === type.id && i.guild.channels.cache.get(ch));
+    if (type.max && mine.length >= type.max) return reply(i, no(t(`Tu as déjà un ticket **${type.name}** ouvert : <#${mine[0][0]}>`, `You already have an open **${type.name}** ticket: <#${mine[0][0]}>`)));
+    if (type.questions.length) {
+      const modal = new ModalBuilder().setCustomId(`tk:m:${type.id}`).setTitle(`${type.emoji} ${type.name}`.slice(0, 45));
+      type.questions.slice(0, 5).forEach((q, k) =>
+        modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(`q${k}`).setLabel(String(q.label).slice(0, 45)).setStyle(q.long ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(q.required !== false).setMaxLength(q.long ? 1000 : 200)))
+      );
+      return i.showModal(modal);
+    }
+    return tkCreate(i, type, []);
+  }
+  async function tkCreate(i, type, answers) {
+    await i.deferReply({ flags: ephemeral });
+    const guild = i.guild;
+    const me = client?.user?.id;
+    const allow = [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AttachFiles, P.EmbedLinks];
+    const overwrites = [
+      { id: guild.id, deny: [P.ViewChannel] },
+      { id: i.user.id, allow },
+      ...type.roles.filter((r) => guild.roles.cache.get(r)).map((r) => ({ id: r, allow })),
+      ...(me ? [{ id: me, allow: [...allow, P.ManageChannels] }] : []),
+    ];
+    db.tkN = (db.tkN || 0) + 1;
+    const name = `${type.prefix || "ticket"}-${(i.member?.displayName || i.user.username || "membre").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || db.tkN}`.slice(0, 90);
+    const channel = await Promise.resolve(guild.channels.create({ name, type: ChannelType.GuildText, parent: type.categoryId && guild.channels.cache.get(type.categoryId) ? type.categoryId : undefined, topic: `tk-ticket:${i.user.id}:${type.id} · ${type.name}`, permissionOverwrites: overwrites, reason: "ticket" })).catch(() => null);
+    if (!channel) return i.editReply(no(t("Je n'ai pas pu créer le ticket : il me faut la permission « Gérer les salons ».", "I could not create the ticket: I need the Manage Channels permission.")));
+    db.tks[channel.id] = { type: type.id, user: i.user.id, n: db.tkN, at: Date.now(), claimed: "" };
+    save(true);
+    const e = embed(tkHex(type.color)).setTitle(`${type.emoji} ${type.name}  ·  #${db.tkN}`).setDescription(tkFill(type.message, i.member || i.user, type) || "​").setFooter({ text: t("Le staff va te répondre ici.", "The staff will answer here.") });
+    answers.forEach((a, k) => a && e.addFields({ name: String(type.questions[k]?.label || `Question ${k + 1}`).slice(0, 256), value: String(a).slice(0, 1024) }));
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("tk:claim").setLabel(t("Prendre en charge", "Claim")).setEmoji("🙋").setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId("tk:close").setLabel(t("Fermer", "Close")).setEmoji("🔒").setStyle(ButtonStyle.Danger)
+    );
+    const pings = type.ping ? type.roles.filter((r) => guild.roles.cache.get(r)) : [];
+    await channel.send({ content: `${i.user}${pings.length ? ` ${pings.map((r) => `<@&${r}>`).join(" ")}` : ""}`, embeds: [e], components: [row], allowedMentions: { users: [i.user.id], roles: pings } }).catch(() => {});
+    log(guild, `🎫 **Ticket ${type.name}** ouvert par ${i.user} : ${channel}`, tkHex(type.color));
+    return i.editReply(ok(t(`Ton ticket est ouvert : ${channel}`, `Your ticket is open: ${channel}`)));
+  }
+  async function tkButton(i, kind, arg) {
+    if (kind === "open") return tkOpen(i, arg);
+    if (kind === "pick") return tkOpen(i, i.values?.[0] || "");
+    if (kind === "m") {
+      const type = tkType(arg);
+      if (!type) return reply(i, no(t("Ce type de ticket n'existe plus.", "This kind of ticket no longer exists.")));
+      const answers = type.questions.slice(0, 5).map((_, k) => String(i.fields.getTextInputValue(`q${k}`) || "").trim());
+      return tkCreate(i, type, answers);
+    }
+    const tk = db.tks[i.channelId];
+    if (!tk) return reply(i, no(t("Ce salon n'est pas un ticket.", "This channel is not a ticket.")));
+    const type = tkType(tk.type);
+    if (kind === "claim") {
+      if (!tkIsStaff(i.member, type)) return reply(i, no(t("Seul le staff peut prendre un ticket en charge.", "Only the staff can claim a ticket.")));
+      if (tk.claimed) return reply(i, no(t(`Déjà pris en charge par <@${tk.claimed}>.`, `Already claimed by <@${tk.claimed}>.`)));
+      tk.claimed = i.user.id;
+      save();
+      return i.reply({ embeds: [embed(tkHex(type?.color)).setDescription(t(`🙋 ${i.user} prend en charge ce ticket.`, `🙋 ${i.user} claimed this ticket.`))] });
+    }
+    if (kind === "close") {
+      if (i.user.id !== tk.user && !tkIsStaff(i.member, type)) return reply(i, no(t("Tu ne peux pas fermer ce ticket.", "You cannot close this ticket.")));
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("tk:closeyes").setLabel(t("Oui, fermer", "Yes, close")).setEmoji("🔒").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId("tk:closeno").setLabel(t("Annuler", "Cancel")).setStyle(ButtonStyle.Secondary)
+      );
+      return i.reply({ content: t("Fermer ce ticket ? Une copie de la conversation est gardée dans les logs.", "Close this ticket? A copy of the conversation is kept in the logs."), components: [row], flags: ephemeral });
+    }
+    if (kind === "closeno") return i.update({ content: t("Le ticket reste ouvert.", "The ticket stays open."), components: [] });
+    if (kind === "closeyes") {
+      if (i.user.id !== tk.user && !tkIsStaff(i.member, type)) return reply(i, no(t("Tu ne peux pas fermer ce ticket.", "You cannot close this ticket.")));
+      await i.update({ content: t("🔒 Fermeture du ticket…", "🔒 Closing the ticket…"), components: [] }).catch(() => {});
+      delete db.tks[i.channelId];
+      save(true);
+      return closeTicketChannel(i.channel, i.user, "ticket fermé");
+    }
+  }
+  async function tkAutocomplete(i) {
+    const q = String(i.options.getFocused?.() || "").toLowerCase();
+    return i.respond(TK().types.filter((x) => !q || x.name.toLowerCase().includes(q) || x.id.includes(q)).slice(0, 25).map((x) => ({ name: `${x.emoji} ${x.name}`.slice(0, 100), value: x.id }))).catch(() => {});
+  }
+  H.ticket = async (i) => {
+    const sub = i.options.getSubcommand();
+    // inside a ticket: add or remove someone (the staff of that ticket)
+    if (sub === "ajouter" || sub === "retirer-membre") {
+      const tk = db.tks[i.channelId];
+      if (!tk) return reply(i, no(t("Utilise cette commande dans un ticket.", "Use this command inside a ticket.")));
+      if (!tkIsStaff(i.member, tkType(tk.type))) return reply(i, no(t("Réservé au staff du ticket.", "Only for the ticket's staff.")));
+      const user = i.options.getUser("membre");
+      const done = sub === "ajouter" ? await Promise.resolve(i.channel.permissionOverwrites?.edit?.(user.id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true })).then(() => true).catch(() => false) : await Promise.resolve(i.channel.permissionOverwrites?.delete?.(user.id)).then(() => true).catch(() => false);
+      return i.reply({ content: done ? (sub === "ajouter" ? t(`➕ ${user} a été ajouté au ticket.`, `➕ ${user} was added to the ticket.`) : t(`➖ ${user} a été retiré du ticket.`, `➖ ${user} was removed from the ticket.`)) : no(t("Je n'ai pas pu changer les accès.", "I could not change the access.")), allowedMentions: { parse: [] } });
+    }
+    if (need_perm(i, P.ManageGuild)) return;
+    const cfg = TK();
+    if (sub === "liste") {
+      const lines = cfg.types.map((x) => `${x.emoji} **${x.name}** \`${x.id}\` · ${x.questions.length} question(s) · ${x.roles.length ? x.roles.map((r) => `<@&${r}>`).join(" ") : t("*aucun rôle staff*", "*no staff role*")}${x.categoryId ? ` · <#${x.categoryId}>` : ""}`);
+      return i.reply({ flags: ephemeral, allowedMentions: { parse: [] }, embeds: [embed(tkHex(cfg.panel.color)).setTitle(t("🎫  Types de tickets", "🎫  Ticket types")).setDescription(lines.join("\n") || t("*Aucun. Crée-en un avec `/ticket creer`.*", "*None. Make one with `/ticket creer`.*"))] });
+    }
+    if (sub === "creer") {
+      if (cfg.types.length >= 25) return reply(i, no(t("25 types de tickets au maximum.", "25 ticket types at most.")));
+      const x = newTkType(i.options.getString("nom"), i.options.getString("emoji") || "🎫", i.options.getString("description") || "");
+      cfg.types.push(x);
+      save(true);
+      const n = await refreshTkPanels();
+      return reply(i, ok(t(`Type **${x.emoji} ${x.name}** créé (\`${x.id}\`).${n ? ` ${n} panel(s) mis à jour.` : ""}\nRègle-le avec \`/ticket modifier\`, \`/ticket question\` et \`/ticket staff\`, puis poste le panel avec \`/ticket panel\`.`, `Type **${x.emoji} ${x.name}** made (\`${x.id}\`).`)));
+    }
+    if (sub === "panel") {
+      for (const [opt, key] of [["titre", "title"], ["texte", "description"], ["image", "image"]]) {
+        const v = i.options.getString(opt);
+        if (v !== null) cfg.panel[key] = ["défaut", "defaut", "aucune", "-"].includes(v.trim().toLowerCase()) ? "" : v.slice(0, key === "description" ? 4000 : 500);
+      }
+      const col = i.options.getString("couleur");
+      if (col !== null) {
+        const c = colourOf(col);
+        if (c === null) return reply(i, no(t("Couleur invalide : mets un code comme `#8f63ff`.", "Invalid colour: use a code like `#8f63ff`.")));
+        cfg.panel.color = c;
+      }
+      const style = i.options.getString("style");
+      if (style) cfg.panel.style = style;
+      save(true);
+      await i.deferReply({ flags: ephemeral });
+      const updated = await refreshTkPanels();
+      const channel = i.options.getChannel("salon") || (i.options.getBoolean("poster") === false ? null : i.channel);
+      if (!channel) return i.editReply(ok(t(`Panel enregistré. ${updated} panel(s) déjà postés mis à jour.`, `Panel saved. ${updated} posted panel(s) updated.`)));
+      const m = await postTkPanel(channel);
+      return i.editReply(m ? ok(t(`Panel posté dans ${channel}.${updated ? ` ${updated} autre(s) panel(s) mis à jour.` : ""}`, `Panel posted in ${channel}.`)) : no(t("Je n'ai pas pu poster le panel dans ce salon.", "I could not post the panel in this channel.")));
+    }
+    const type = tkType(i.options.getString("type"));
+    if (!type) return reply(i, no(t("Type de ticket introuvable : choisis-le dans la liste.", "Ticket type not found: pick it from the list.")));
+    if (sub === "supprimer") {
+      cfg.types = cfg.types.filter((x) => x !== type);
+      save(true);
+      await refreshTkPanels();
+      return reply(i, ok(t(`Type **${type.name}** supprimé. Les tickets déjà ouverts restent.`, `Type **${type.name}** deleted. Open tickets stay.`)));
+    }
+    if (sub === "staff") {
+      const role = i.options.getRole("role");
+      type.roles = type.roles.includes(role.id) ? type.roles.filter((r) => r !== role.id) : [...type.roles, role.id];
+      save(true);
+      return reply(i, ok(t(`Staff de **${type.name}** : ${type.roles.map((r) => `<@&${r}>`).join(" ") || "*personne (seulement les admins)*"}`, `Staff of **${type.name}**: ${type.roles.map((r) => `<@&${r}>`).join(" ") || "*nobody (admins only)*"}`)));
+    }
+    if (sub === "question") {
+      const action = i.options.getString("action");
+      if (action === "vider") type.questions = [];
+      else if (action === "retirer") {
+        const n = i.options.getInteger("numero");
+        if (!n || n > type.questions.length) return reply(i, no(t("Numéro de question invalide.", "Invalid question number.")));
+        type.questions.splice(n - 1, 1);
+      } else {
+        if (type.questions.length >= 5) return reply(i, no(t("5 questions au maximum (limite de Discord).", "5 questions at most (Discord's limit).")));
+        const text = String(i.options.getString("texte") || "").trim();
+        if (!text) return reply(i, no(t("Écris la question dans l'option `texte`.", "Write the question in the `texte` option.")));
+        type.questions.push({ label: text.slice(0, 45), required: i.options.getBoolean("obligatoire") !== false, long: Boolean(i.options.getBoolean("longue")) });
+      }
+      save(true);
+      return reply(i, ok(t(`Questions de **${type.name}** :\n${type.questions.map((q, k) => `**${k + 1}.** ${q.label}${q.required === false ? " *(facultative)*" : ""}${q.long ? " *(longue)*" : ""}`).join("\n") || "*aucune : le ticket s'ouvre directement*"}`, `Questions of **${type.name}**:\n${type.questions.map((q, k) => `**${k + 1}.** ${q.label}`).join("\n") || "*none*"}`)));
+    }
+    if (sub === "modifier") {
+      const str = (opt) => i.options.getString(opt);
+      if (str("nom") !== null) type.name = str("nom").slice(0, 80);
+      if (str("emoji") !== null) type.emoji = str("emoji").trim().slice(0, 40) || "🎫";
+      if (str("description") !== null) type.description = str("description").slice(0, 100);
+      if (str("message") !== null) type.message = str("message").replace(/\\n/g, "\n").slice(0, 4000);
+      if (str("prefixe") !== null) type.prefix = tkSlug(str("prefixe")).slice(0, 20);
+      if (str("couleur") !== null) {
+        const c = colourOf(str("couleur"));
+        if (c === null) return reply(i, no(t("Couleur invalide : mets un code comme `#8f63ff`.", "Invalid colour: use a code like `#8f63ff`.")));
+        type.color = c;
+      }
+      const cat = i.options.getChannel("categorie");
+      if (cat) type.categoryId = cat.id;
+      const max = i.options.getInteger("limite");
+      if (max !== null) type.max = max;
+      const ping = i.options.getBoolean("ping_staff");
+      if (ping !== null) type.ping = ping;
+      save(true);
+      const n = await refreshTkPanels();
+      const e = embed(tkHex(type.color)).setTitle(`${type.emoji} ${type.name}`).setDescription(tkFill(type.message, i.member || i.user, type)).addFields(
+        { name: t("Description", "Description"), value: type.description || "—", inline: true },
+        { name: t("Catégorie", "Category"), value: type.categoryId ? `<#${type.categoryId}>` : t("aucune", "none"), inline: true },
+        { name: t("Nom des salons", "Channel names"), value: `\`${type.prefix}-pseudo\``, inline: true },
+        { name: t("Limite par membre", "Limit per member"), value: type.max ? String(type.max) : t("aucune", "none"), inline: true },
+        { name: t("Ping du staff", "Staff ping"), value: type.ping ? t("oui", "yes") : t("non", "no"), inline: true }
+      );
+      return i.reply({ flags: ephemeral, content: ok(t(`**${type.name}** modifié.${n ? ` ${n} panel(s) mis à jour.` : ""} Aperçu du message dans le ticket :`, `**${type.name}** changed.`)), embeds: [e], allowedMentions: { parse: [] } });
+    }
+  };
+
   H.indexadmin = async (i) => {
     if (need_perm(i, P.ManageGuild)) return;
     const sub = i.options.getSubcommand();
@@ -10756,6 +11096,12 @@ const tools = (() => {
       if (i.isChatInputCommand?.() && NAMES.has(i.commandName)) {
         if (!i.guild) return (await reply(i, no(t("Utilise cette commande sur le serveur.", "Use this command in the server."))), true);
         await H[i.commandName](i);
+        return true;
+      }
+      if (i.isAutocomplete?.() && i.commandName === "ticket") return (await tkAutocomplete(i), true);
+      if (typeof i.customId === "string" && i.customId.startsWith("tk:")) {
+        const [, kind, arg] = i.customId.split(":");
+        await tkButton(i, kind, arg);
         return true;
       }
       if (typeof i.customId === "string" && i.customId.startsWith("em:")) {

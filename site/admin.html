@@ -99,7 +99,7 @@ input[type=color] { width: 64px; height: 38px; padding: 2px; border-radius: 10px
   /* the pages of the dashboard and the modules on each one */
   var PAGES = [
     ["home", "🏠 Accueil"],
-    ["tickets", "🎫 Tickets", ["apps", "tickets", "translate"]],
+    ["tickets", "🎫 Tickets", ["ticketsys", "apps", "tickets", "translate"]],
     ["community", "👥 Communauté", ["pings", "rules", "supporter", "suggest", "counting", "counters"]],
     ["look", "🎨 Apparence", ["theme", "welcome", "backgrounds"]],
     ["levels", "📈 Niveaux", ["levels", "eco", "autoquiz"]],
@@ -116,6 +116,7 @@ input[type=color] { width: 64px; height: 38px; padding: 2px; border-radius: 10px
     rules: ["📜 Règlement", "Règlement à accepter pour voir le serveur"],
     levels: ["📈 Niveaux", "XP en écrivant et en vocal, annonces, rôles par niveau"],
     vouch: ["⭐ Vouches", "Salon des vouches, délai, rôles qu'on peut vouch"],
+    ticketsys: ["🎫 Système de tickets", "Tes types de tickets (Support, Partenariat…), leurs questions, leur staff, et le panel pour les ouvrir"],
     tickets: ["🎫 Tickets inactifs", "Rappel puis fermeture automatique"],
     translate: ["🌐 Traduction", "Traduction FR ⇄ EN dans les tickets"],
     security: ["🛡️ Anti-spam et anti-liens", "Limites, sanctions, exceptions"],
@@ -276,6 +277,55 @@ input[type=color] { width: 64px; height: 38px; padding: 2px; border-radius: 10px
     box.appendChild(el("div", { class: "hint", text: "Décoche « Dans le panel » pour enlever un ping, puis Enregistrer : les panels déjà postés sont mis à jour tout seuls." }));
     return [box, function () { var o = { roles: {}, off: [] }; reads.forEach(function (f) { f(o); }); return o; }];
   }
+  /* the ticket system: one card per kind of ticket, the panel, a button to post it */
+  function ticketsEditor(cur) {
+    var box = el("div", { class: "rowsed" });
+    var colour = function (v) {
+      var txt = el("input", { type: "text", value: v || "", placeholder: "par défaut", style: "max-width:130px" });
+      var pick = el("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(v || "") ? v : "#8f63ff" });
+      pick.addEventListener("input", function () { txt.value = pick.value; });
+      txt.addEventListener("input", function () { if (/^#[0-9a-f]{6}$/i.test(txt.value)) pick.value = txt.value; });
+      return [el("div", { class: "row" }, [pick, txt]), function () { var c = txt.value.trim(); return /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : ""; }];
+    };
+    var types = rowsEditor(cur.types || [], function (it) {
+      var name = el("input", { type: "text", value: it.name || "", placeholder: "Ex : Support" });
+      var emoji = el("input", { type: "text", value: it.emoji || "🎫", style: "max-width:90px" });
+      var desc = el("input", { type: "text", value: it.description || "", placeholder: "Une phrase sur le panel" });
+      var msg = el("textarea", {}); msg.value = it.message || ""; msg.placeholder = "Le message dans le ticket. {user} = le membre, {server} = le serveur, {type} = le type";
+      var col = colour(it.color);
+      var cat = select(channelOptions("category"), it.categoryId || "", false, "— aucune catégorie —");
+      var roles = select(roleOpts(), it.roles || [], true);
+      var prefix = el("input", { type: "text", value: it.prefix || "", placeholder: "ex : support" });
+      var max = el("input", { type: "number", min: "0", max: "10", step: "1", value: String(it.max == null ? 1 : it.max) });
+      var ping = el("input", { type: "checkbox" }); ping.checked = it.ping !== false;
+      var qs = el("textarea", {}); qs.value = (it.questions || []).map(function (q) { return (q.long ? "+" : "") + (q.required === false ? "?" : "") + q.label; }).join("\n");
+      qs.placeholder = "Une question par ligne (5 max)\nEx : Quel est ton problème ?\n+ devant = grande réponse, ? devant = facultative";
+      return {
+        cells: [cell("Nom", name), cell("Emoji", emoji), cell("Description (panel)", desc), cell("Message dans le ticket", msg), cell("Couleur", col[0]), cell("Catégorie", cat), cell("Rôles staff (voient et gèrent)", roles), cell("Début du nom des salons", prefix), cell("Tickets max par membre (0 = sans limite)", max), el("label", { class: "switch" }, [ping, "Mentionner le staff à l'ouverture"]), cell("Questions avant l'ouverture", qs)],
+        read: function () {
+          var n = name.value.trim(); if (!n) return null;
+          var questions = qs.value.split("\n").map(function (l) { l = l.trim(); var q = { long: false, required: true }; while (/^[+?]/.test(l)) { if (l[0] === "+") q.long = true; else q.required = false; l = l.slice(1).trim(); } q.label = l.slice(0, 45); return q; }).filter(function (q) { return q.label; }).slice(0, 5);
+          return { id: it.id || "", name: n, emoji: emoji.value.trim() || "🎫", description: desc.value, message: msg.value, color: col[1](), categoryId: cat.value, roles: picked(roles), prefix: prefix.value, max: Math.max(0, Math.round(Number(max.value) || 0)), ping: ping.checked, questions: questions };
+        }
+      };
+    }, function () { return { name: "", emoji: "🎫", message: "Bonjour {user} ! Explique-nous ta demande, le staff va te répondre au plus vite.", max: 1, ping: true, roles: [], questions: [] }; }, "Ajouter un type de ticket", "Chaque type devient un bouton (ou un choix du menu) sur le panel. Pour choisir plusieurs rôles : Ctrl + clic, ou appui long sur téléphone.");
+    box.appendChild(el("b", { text: "Types de tickets" })); box.appendChild(types[0]);
+    var p = cur.panel || {};
+    var title = el("input", { type: "text", value: p.title || "", placeholder: "🎫  Ouvrir un ticket" });
+    var text = el("textarea", {}); text.value = p.description || ""; text.placeholder = "Choisis le type de ticket qui correspond à ta demande.";
+    var image = el("input", { type: "text", value: p.image || "", placeholder: "https://… (facultatif)" });
+    var pcol = colour(p.color);
+    var style = select([["buttons", "Boutons"], ["menu", "Menu déroulant"]], p.style || "buttons", false, false);
+    box.appendChild(el("div", { class: "sub" }, [el("b", { text: "Panel d'ouverture" }), cell("Titre", title), cell("Texte", text), cell("Image (lien)", image), cell("Couleur", pcol[0]), cell("Style", style)]));
+    var ch = select(channelOptions("text"), "", false, "— choisir un salon —");
+    var post = el("button", { type: "button", class: "main", text: "📨 Poster le panel", onclick: function () {
+      post.disabled = true;
+      api("/api/ticketpanel", { channelId: ch.value }).then(function (r) { S.cfg.ticketsys = r.cfg; toast("Panel posté ✓", true); }).catch(function (e) { toast(e.message, false); }).then(function () { post.disabled = false; });
+    } });
+    box.appendChild(el("div", { class: "rowline" }, [cell("Salon du panel", ch), post]));
+    box.appendChild(el("div", { class: "hint", text: "Enregistre d'abord, puis poste le panel. Les panels déjà postés se mettent à jour tout seuls quand tu enregistres." }));
+    return [box, function () { return { types: types[1](), panel: { title: title.value, description: text.value, image: image.value.trim(), color: pcol[1](), style: style.value } }; }];
+  }
   /* a picture from the phone becomes a PNG (at most 1280 px), then goes to the bot */
   function pngOf(file) {
     return new Promise(function (resolve, reject) {
@@ -405,6 +455,9 @@ input[type=color] { width: 64px; height: 38px; padding: 2px; border-radius: 10px
     } else if (name === "pings") {
       var pg = pingsEditor(cur); form.appendChild(pg[0]);
       read = pg[1];
+    } else if (name === "ticketsys") {
+      var tk = ticketsEditor(cur); form.appendChild(tk[0]);
+      read = tk[1];
     } else read = groupFields(form, base, cur, name);
     var saveBtn = el("button", { class: "main", type: "button", text: "Enregistrer", onclick: function () {
       var value;
