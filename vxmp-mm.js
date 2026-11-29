@@ -4495,7 +4495,7 @@ const tools = (() => {
       suggest: { channelId: "" },
       translate: { on: true },
       tickets: { inactiveH: 48, closeH: 24 }, // 0 = no automatic closing
-      ticketsys: { types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
+      ticketsys: { seeded: false, types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
       commandsOnly: { channels: [] },
       eco: { shop: [], perMessage: 2, dailyMin: 100, dailyMax: 200 },
       values: { overrides: {}, panels: [] },
@@ -4584,6 +4584,15 @@ const tools = (() => {
       ts.panel = { ...base.cfg.ticketsys.panel, ...(ts.panel && typeof ts.panel === "object" ? ts.panel : {}) };
       if (!Array.isArray(ts.panels)) ts.panels = [];
       if (!Array.isArray(ts.types)) ts.types = [];
+      if (!ts.seeded && !ts.types.length) {
+        // the first time: two kinds ready to use, Support and Purchase (changeable or deletable with /ticket)
+        const kind = (id, name, emoji, description, message, questions) => ({ id, name, emoji, description, message, color: "", categoryId: "", roles: [], questions, prefix: id, max: 1, ping: true });
+        ts.types = [
+          kind("support", "Support", "🛠️", t("Une question, un problème, un signalement", "A question, a problem, a report"), t("Bonjour {user} ! Explique-nous ton problème, le staff va te répondre au plus vite.", "Hello {user}! Tell us your problem, the staff will answer soon."), [{ label: t("Quel est ton problème ?", "What is your problem?"), required: true, long: true }]),
+          kind("purchase", "Purchase", "🛒", t("Acheter quelque chose sur le serveur", "Buy something on the server"), t("Bonjour {user} ! Merci pour ton achat, le staff arrive pour s'en occuper.", "Hello {user}! Thanks for your purchase, the staff is coming."), [{ label: t("Que veux-tu acheter ?", "What do you want to buy?"), required: true, long: false }, { label: t("Moyen de paiement", "Payment method"), required: true, long: false }]),
+        ];
+      }
+      ts.seeded = true;
       ts.types = ts.types.filter((x) => x && typeof x === "object" && x.id && x.name).map((x) => ({ emoji: "🎫", description: "", message: "", color: "", categoryId: "", prefix: "ticket", max: 1, ping: true, ...x, roles: Array.isArray(x.roles) ? x.roles.filter((r) => typeof r === "string") : [], questions: Array.isArray(x.questions) ? x.questions.filter((q) => q && q.label).slice(0, 5) : [] }));
     }
     db = next;
@@ -9476,6 +9485,7 @@ const tools = (() => {
       .slice(0, 25);
   };
   SHAPES["ticketsys.panel"] = (v) => (isMap(v) ? { title: String(v.title || "").slice(0, 256), description: String(v.description || "").slice(0, 4000), color: hexOr(v.color), image: /^https?:\/\//.test(String(v.image || "")) ? String(v.image).slice(0, 500) : "", style: v.style === "menu" ? "menu" : "buttons" } : undefined);
+  SHAPES["ticketsys.seeded"] = () => undefined;
   SHAPES["ticketsys.panels"] = () => undefined; // the posted panels are kept by the bot
   SHAPES["pings.off"] = (v) => (Array.isArray(v) ? [...new Set(v.map(String).filter((id) => PINGS.some((p) => p.id === id)))] : undefined);
   SHAPES["pings.roles"] = (v) => (isMap(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => PINGS.some((p) => p.id === k)).map(([k, r]) => [k, String(r || "").replace(/\D/g, "")]).filter(([, r]) => r)) : undefined);
