@@ -4464,17 +4464,6 @@ const tools = (() => {
   ];
   // the labels of the first version (Steal a Brainrot) are renamed; the roles stay
   const OLD_CROSS = { "Moins de Garama": "less", "Plus de Garama": "more", "Garama color value": "color", "Dragon value": "dragon", "OG value": "og" };
-  // the radios of /musique (changeable on the website)
-  const RADIOS = () => [
-    { name: "NRJ", url: "https://scdn.nrjaudio.fm/adwz2/fr/30001/mp3_128.mp3" },
-    { name: "Skyrock", url: "http://icecast.skyrock.net/s/natio_mp3_128k" },
-    { name: "Mouv'", url: "https://icecast.radiofrance.fr/mouv-midfi.mp3" },
-    { name: "Mouv' Rap FR", url: "https://icecast.radiofrance.fr/mouvrapfr-midfi.mp3" },
-    { name: "FIP", url: "https://icecast.radiofrance.fr/fip-midfi.mp3" },
-    { name: "FIP Groove", url: "https://icecast.radiofrance.fr/fipgroove-midfi.mp3" },
-    { name: "FIP Electro", url: "https://icecast.radiofrance.fr/fipelectro-midfi.mp3" },
-    { name: "France Inter", url: "https://icecast.radiofrance.fr/franceinter-midfi.mp3" },
-  ];
   const defaults = () => ({
     xp: {},
     warns: {},
@@ -4506,7 +4495,7 @@ const tools = (() => {
       suggest: { channelId: "" },
       translate: { on: true },
       tickets: { inactiveH: 48, closeH: 24 }, // 0 = no automatic closing
-      music: { volume: 60, radios: RADIOS() }, // /musique
+      music: { volume: 60 }, // /musique
       ticketsys: { seeded: false, types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
       commandsOnly: { channels: [] },
       eco: { shop: [], perMessage: 2, dailyMin: 100, dailyMax: 200 },
@@ -4592,8 +4581,7 @@ const tools = (() => {
     for (const [k, v] of Object.entries(next.vouches)) if (!Array.isArray(v)) delete next.vouches[k];
     if (!Number.isFinite(next.vouchN)) next.vouchN = 0;
     if (!Number.isFinite(next.tkN)) next.tkN = 0;
-    if (!Array.isArray(next.cfg.music.radios)) next.cfg.music.radios = RADIOS();
-    next.cfg.music.radios = next.cfg.music.radios.filter((r) => r && r.name && /^https?:\/\//.test(r.url || ""));
+    delete next.cfg.music.radios; // the radios were removed
     if (!Number.isFinite(next.cfg.music.volume)) next.cfg.music.volume = 60;
     {
       const ts = next.cfg.ticketsys;
@@ -5295,8 +5283,7 @@ const tools = (() => {
       cmd("ping", t("Latence du bot", "Bot latency")),
       cmd("help", t("Liste des commandes", "Command list")),
       // music: everyone in the voice channel controls it
-      cmd("musique", t("Musique dans le vocal : radios, liens audio, fichiers", "Music in the voice channel: radios, audio links, files"))
-        .addSubcommand((s) => s.setName("radio").setDescription(t("Lancer une radio en direct", "Start a live radio")).addStringOption((o) => o.setName("nom").setDescription(t("La radio", "The radio")).setRequired(true).setAutocomplete(true)))
+      cmd("musique", t("Musique dans le vocal : fichiers et liens audio", "Music in the voice channel: audio files and links"))
         .addSubcommand((s) => s.setName("jouer").setDescription(t("Jouer un son : lien direct (mp3…) ou fichier", "Play a sound: direct link (mp3…) or file")).addStringOption((o) => o.setName("lien").setDescription(t("Lien direct vers un fichier audio", "Direct link to an audio file")).setMaxLength(500)).addAttachmentOption((o) => o.setName("fichier").setDescription(t("Un fichier audio (mp3, ogg, wav, m4a…)", "An audio file"))))
         .addSubcommand((s) => s.setName("pause").setDescription(t("Pause / reprendre", "Pause / resume")))
         .addSubcommand((s) => s.setName("passer").setDescription(t("Passer au titre suivant", "Skip to the next track")))
@@ -7334,7 +7321,7 @@ const tools = (() => {
       [t("🎨 Emojis (staff)", "🎨 Emojis (staff)"), "`/emoji pack` `/emoji texte`", P.ManageGuildExpressions],
       [t("💰 Économie", "💰 Economy"), "`/coins solde` `/coins daily` `/coins payer` `/coins top` `/coins boutique` `/coins acheter`"],
       [t("🎮 Jeux", "🎮 Games"), "`/morpion` `/puissance4` `/invites`"],
-      [t("🎵 Musique", "🎵 Music"), "`/musique radio` `/musique jouer` `/musique pause` `/musique passer` `/musique volume` `/musique file` `/musique stop`"],
+      [t("🎵 Musique", "🎵 Music"), "`/musique jouer` `/musique pause` `/musique passer` `/musique volume` `/musique file` `/musique stop`"],
       [t("🎉 Fun et outils", "🎉 Fun and tools"), "`/poll` `/suggest` `/8ball` `/coinflip` `/dice` `/avatar` `/userinfo` `/serverinfo` `/ping`"],
       [t("🔊 Ton vocal", "🔊 Your voice channel"), t("Rejoins « ➕ Créer ton vocal » : les boutons pour le gérer sont dans le chat du vocal", "Join \"➕ Create your voice\": the buttons to manage it are in the room's chat")],
       [t("🔨 Bannir", "🔨 Ban"), "`/ban` `/unban`", P.BanMembers],
@@ -9523,7 +9510,6 @@ const tools = (() => {
   };
   SHAPES["ticketsys.panel"] = (v) => (isMap(v) ? { title: String(v.title || "").slice(0, 256), description: String(v.description || "").slice(0, 4000), color: hexOr(v.color), image: /^https?:\/\//.test(String(v.image || "")) ? String(v.image).slice(0, 500) : "", style: v.style === "menu" ? "menu" : "buttons" } : undefined);
   SHAPES["ticketsys.seeded"] = () => undefined;
-  SHAPES["music.radios"] = (v) => (Array.isArray(v) ? v.map((r) => ({ name: String(r?.name || "").trim().slice(0, 80), url: String(r?.url || "").trim().slice(0, 500) })).filter((r) => r.name && /^https?:\/\/[^\s]+$/.test(r.url)).slice(0, 25) : undefined);
   SHAPES["ticketsys.panels"] = () => undefined; // the posted panels are kept by the bot
   SHAPES["pings.off"] = (v) => (Array.isArray(v) ? [...new Set(v.map(String).filter((id) => PINGS.some((p) => p.id === id)))] : undefined);
   SHAPES["pings.roles"] = (v) => (isMap(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => PINGS.some((p) => p.id === k)).map(([k, r]) => [k, String(r || "").replace(/\D/g, "")]).filter(([, r]) => r)) : undefined);
@@ -10556,7 +10542,7 @@ const tools = (() => {
     }
   };
 
-  /* ---------- /musique: radios, audio links and files, a queue and a panel that everyone in the voice channel can use ---------- */
+  /* ---------- /musique: audio links and files, a queue and a panel that everyone in the voice channel can use ---------- */
   let VOICE_LIB;
   const voiceLib = () => {
     if (VOICE_LIB === undefined) {
@@ -10597,8 +10583,8 @@ const tools = (() => {
     const e = embed(0x8f63ff).setTitle(t("🎵  Musique", "🎵  Music"));
     if (now) {
       const played = Math.floor(musicElapsed(st));
-      e.setDescription(`${st.paused ? "⏸️" : "▶️"} **${now.title}**${now.radio ? ` · 📻 ${t("radio en direct", "live radio")}` : ""}\n${t("Demandé par", "Asked by")} <@${now.by}> · ⏱️ ${fmtTime(played)}`);
-    } else e.setDescription(t("Rien ne joue. Lance une radio ou `/musique jouer`.", "Nothing is playing. Start a radio or `/musique jouer`."));
+      e.setDescription(`${st.paused ? "⏸️" : "▶️"} **${now.title}**\n${t("Demandé par", "Asked by")} <@${now.by}> · ⏱️ ${fmtTime(played)}`);
+    } else e.setDescription(t("Rien ne joue. Lance un son avec `/musique jouer`.", "Nothing is playing. Use `/musique jouer`."));
     const next = st?.queue?.slice(0, 5).map((x, k) => `\`${k + 1}.\` ${x.title}`) || [];
     e.addFields(
       { name: t("📜 À suivre", "📜 Up next"), value: next.length ? next.join("\n") + (st.queue.length > 5 ? `\n… +${st.queue.length - 5}` : "") : t("*file vide*", "*empty queue*") },
@@ -10612,8 +10598,6 @@ const tools = (() => {
       new ActionRowBuilder().addComponents(b("pause", st?.paused ? "▶️" : "⏸️", ButtonStyle.Primary, !now), b("skip", "⏭️", ButtonStyle.Secondary, !now), b("stop", "⏹️", ButtonStyle.Danger, !st), b("loop", "🔁", st?.loop ? ButtonStyle.Success : ButtonStyle.Secondary), b("queue", "📜")),
       new ActionRowBuilder().addComponents(b("voldown", "🔉"), b("volup", "🔊"), b("shuffle", "🔀", ButtonStyle.Secondary, !(st?.queue?.length > 1))),
     ];
-    const radios = db.cfg.music.radios.slice(0, 25);
-    if (radios.length) rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId("mu:radio").setPlaceholder(t("📻 Choisir une radio", "📻 Pick a radio")).addOptions(radios.map((r, k) => ({ label: r.name.slice(0, 100), value: String(k), emoji: "📻" })))));
     return { embeds: [e], components: rows, allowedMentions: { parse: [] } };
   }
   const musicElapsed = (st) => (st?.now ? (st.offset || 0) + (st.resource?.playbackDuration || 0) / 1000 : 0);
@@ -10635,7 +10619,7 @@ const tools = (() => {
     musicKill(st);
     const { spawn } = require("child_process");
     const args = ["-hide_banner", "-loglevel", "error", "-protocol_whitelist", "http,https,tcp,tls,crypto", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"];
-    if (seek > 1 && !track.radio) args.push("-ss", String(Math.floor(seek)));
+    if (seek > 1) args.push("-ss", String(Math.floor(seek)));
     args.push("-i", track.url, "-vn", "-af", `volume=${(st.volume / 100).toFixed(2)}`, "-c:a", "libopus", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-f", "ogg", "pipe:1");
     const proc = spawn(ffmpegBin(), args, { stdio: ["ignore", "pipe", "pipe"] });
     let err = "";
@@ -10735,16 +10719,12 @@ const tools = (() => {
     const { st, error } = await musicJoin(i);
     if (error) return error;
     if (st.queue.length >= 100) return t("La file est pleine (100 titres).", "The queue is full (100 tracks).");
-    if (track.radio) {
-      st.queue = [];
-      st.loop = false;
-      musicStart(st, track);
-    } else if (!st.now) musicStart(st, track);
+    if (!st.now) musicStart(st, track);
     else st.queue.push(track);
     clearTimeout(st.idle);
     if (!st.panel || st.panel.channelId !== i.channelId) await musicShowPanel(i, st);
     else musicRefresh(st);
-    return track.radio ? t(`📻 Radio **${track.title}** lancée.`, `📻 Radio **${track.title}** on.`) : st.now === track ? t(`▶️ **${track.title}** joue maintenant.`, `▶️ **${track.title}** is playing.`) : t(`➕ **${track.title}** ajouté à la file (${st.queue.length}).`, `➕ **${track.title}** queued (${st.queue.length}).`);
+    return st.now === track ? t(`▶️ **${track.title}** joue maintenant.`, `▶️ **${track.title}** is playing.`) : t(`➕ **${track.title}** ajouté à la file (${st.queue.length}).`, `➕ **${track.title}** queued (${st.queue.length}).`);
   }
   /* a control (button or command) */
   async function musicControl(i, what, value) {
@@ -10788,29 +10768,15 @@ const tools = (() => {
     return note;
   }
   async function musicButton(i, kind) {
-    if (kind === "radio") {
-      const r = db.cfg.music.radios[Number(i.values?.[0])];
-      if (!r) return reply(i, no(t("Cette radio n'existe plus.", "This radio no longer exists.")));
-      await i.deferReply({ flags: ephemeral });
-      return i.editReply({ content: await musicAdd(i, { title: r.name, url: r.url, by: i.user.id, radio: true }), allowedMentions: { parse: [] } });
-    }
     const note = await musicControl(i, kind);
     return i.reply({ content: note, flags: ephemeral, allowedMentions: { parse: [] } });
-  }
-  async function musicAutocomplete(i) {
-    const q = String(i.options.getFocused?.() || "").toLowerCase();
-    return i.respond(db.cfg.music.radios.map((r, k) => ({ name: `📻 ${r.name}`.slice(0, 100), value: String(k) })).filter((x) => !q || x.name.toLowerCase().includes(q)).slice(0, 25)).catch(() => {});
   }
   H.musique = async (i) => {
     const sub = i.options.getSubcommand();
     if (!voiceLib()) return reply(i, no(MUSIC_MISSING()));
-    if (sub === "jouer" || sub === "radio") {
+    if (sub === "jouer") {
       let track;
-      if (sub === "radio") {
-        const r = db.cfg.music.radios[Number(i.options.getString("nom"))] || db.cfg.music.radios.find((x) => x.name.toLowerCase() === String(i.options.getString("nom") || "").toLowerCase());
-        if (!r) return reply(i, no(t("Radio introuvable : choisis-la dans la liste.", "Radio not found: pick it from the list.")));
-        track = { title: r.name, url: r.url, by: i.user.id, radio: true };
-      } else {
+      {
         const file = i.options.getAttachment("fichier");
         const link = i.options.getString("lien");
         if (file) {
@@ -10819,9 +10785,9 @@ const tools = (() => {
         } else if (link) {
           const url = musicUrlOk(link);
           if (!url) return reply(i, no(t("Ce lien n'est pas valide (il faut un lien http ou https).", "This link is not valid (http or https).")));
-          if (isStreamSite(url)) return reply(i, no(t("YouTube, Spotify, Deezer, SoundCloud… ne sont pas pris en charge (leurs règles l'interdisent). Mets un **lien direct vers un fichier audio**, envoie un **fichier**, ou lance une **radio**.", "YouTube, Spotify… are not supported. Use a direct audio link, a file or a radio.")));
+          if (isStreamSite(url)) return reply(i, no(t("YouTube, Spotify, Deezer, SoundCloud… ne sont pas pris en charge (leurs règles l'interdisent). Mets plutôt un **lien direct vers un fichier audio** ou envoie un **fichier**.", "YouTube, Spotify… are not supported. Use a direct audio link or a file.")));
           track = { title: decodeURIComponent(new URL(url).pathname.split("/").pop() || new URL(url).hostname).replace(/\.[a-z0-9]+$/i, "").slice(0, 80) || "son", url, by: i.user.id };
-        } else return reply(i, no(t("Mets un `lien` vers un son ou envoie un `fichier` (ou utilise `/musique radio`).", "Give a `lien` or a `fichier` (or use `/musique radio`).")));
+        } else return reply(i, no(t("Mets un `lien` vers un son ou envoie un `fichier`.", "Give a `lien` or a `fichier`.")));
       }
       await i.deferReply({ flags: ephemeral });
       return i.editReply({ content: await musicAdd(i, track), allowedMentions: { parse: [] } });
@@ -11431,7 +11397,6 @@ const tools = (() => {
         return true;
       }
       if (i.isAutocomplete?.() && i.commandName === "ticket") return (await tkAutocomplete(i), true);
-      if (i.isAutocomplete?.() && i.commandName === "musique") return (await musicAutocomplete(i), true);
       if (typeof i.customId === "string" && i.customId.startsWith("mu:")) {
         await musicButton(i, i.customId.slice(3));
         return true;
