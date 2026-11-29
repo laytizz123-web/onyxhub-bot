@@ -4497,6 +4497,7 @@ const tools = (() => {
       tickets: { inactiveH: 48, closeH: 24 }, // 0 = no automatic closing
       music: { volume: 60 }, // /musique
       backup: { channelId: "", everyH: 24, lastAt: 0 }, // /backup auto
+      memberBackup: { roleId: "", title: "", text: "" }, // /backup membres-panel
       ticketsys: { seeded: false, types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
       commandsOnly: { channels: [] },
       eco: { shop: [], perMessage: 2, dailyMin: 100, dailyMax: 200 },
@@ -5145,6 +5146,17 @@ const tools = (() => {
               .addStringOption((o) => o.setName("quoi").setDescription(t("Quoi remettre (tout par défaut)", "What to restore")).addChoices({ name: t("tout", "everything"), value: "tout" }, { name: t("salons et rôles", "channels and roles"), value: "serveur" }, { name: t("données du bot (XP, pièces, réglages)", "bot data"), value: "donnees" }))
           )
           .addSubcommand((s) => s.setName("auto").setDescription(t("Sauvegarde automatique envoyée dans un salon privé", "Automatic backup in a private channel")).addChannelOption((o) => o.setName("salon").setDescription(t("Le salon (privé !)", "The (private) channel")).addChannelTypes(ChannelType.GuildText)).addIntegerOption((o) => o.setName("heures").setDescription(t("Toutes les combien d'heures (0 = couper)", "Every how many hours (0 = off)")).setMinValue(0).setMaxValue(168)))
+          .addSubcommand((s) =>
+            s
+              .setName("membres-panel")
+              .setDescription(t("Poster le bouton de vérification : les membres seront rajoutés si le serveur saute", "Post the verification button"))
+              .addChannelOption((o) => o.setName("salon").setDescription(t("Où poster (vide = ici)", "Where")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+              .addRoleOption((o) => o.setName("role").setDescription(t("Rôle donné quand on valide (facultatif)", "Role given when verified")))
+              .addStringOption((o) => o.setName("titre").setDescription(t("Titre du message (« - » = par défaut)", "Title")).setMaxLength(200))
+              .addStringOption((o) => o.setName("texte").setDescription(t("Texte du message (\\n = à la ligne, « - » = par défaut)", "Text")).setMaxLength(2000))
+          )
+          .addSubcommand((s) => s.setName("membres-stats").setDescription(t("Combien de membres ont validé la backup", "How many members verified")))
+          .addSubcommand((s) => s.setName("membres-ajouter").setDescription(t("Rajouter sur CE serveur tous les membres qui ont validé", "Add every verified member to THIS server")))
           .addSubcommand((s) => s.setName("supprimer").setDescription(t("Supprimer une sauvegarde", "Delete a backup")).addStringOption((o) => o.setName("id").setDescription(t("La sauvegarde", "The backup")).setRequired(true).setAutocomplete(true)))
       ),
       // the server's own ticket system, set up from A to Z
@@ -9639,6 +9651,8 @@ const tools = (() => {
       const page = siteFile("admin.html");
       return page ? send(res, 200, page.body.toString("utf8"), page.type) : send(res, 404, dashLoginPage(t("Le fichier site/admin.html est introuvable : envoie le dossier site sur l'hébergeur.", "site/admin.html is missing: upload the site folder to the host.")), "text/html; charset=utf-8");
     }
+    if (req.method === "GET" && (url.pathname === "/verify" || url.pathname === "/verify/callback")) return mbRequest(req, res, url);
+    if (req.method === "GET" && url.pathname === "/verify/ok") return send(res, 200, mbPage("✅ Vérifié !", "C'est bon : si le serveur saute, tu seras rajouté automatiquement au nouveau. Tu peux fermer cette page.", true), "text/html; charset=utf-8");
     if (req.method === "GET" && url.pathname === "/invite") {
       const link = await serverInvite().catch(() => "");
       return link ? send(res, 302, "", "text/plain", { location: link }) : send(res, 404, t("Pas d'invitation disponible pour le moment.", "No invite available right now."), "text/plain; charset=utf-8");
@@ -10894,6 +10908,7 @@ const tools = (() => {
   H.backup = async (i) => {
     if (need_perm(i, P.Administrator)) return;
     const sub = i.options.getSubcommand();
+    if (sub.startsWith("membres-")) return H.backup_membres(i, sub);
     if (sub === "creer") {
       await i.deferReply({ flags: ephemeral });
       const { id, b } = await makeBackup(i.guild, i.options.getString("nom"), i.user.id);
@@ -10980,6 +10995,167 @@ const tools = (() => {
     const q = String(i.options.getFocused?.() || "").toLowerCase();
     return i.respond(backupList().filter((x) => !q || x.id.includes(q) || x.name.toLowerCase().includes(q)).slice(0, 25).map((x) => ({ name: `${new Date(x.at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}${x.name ? ` · ${x.name}` : ""} · ${x.channels} salons`.slice(0, 100), value: x.id }))).catch(() => {});
   }
+
+  /* ---------- member backup: people who agree (Discord login, "join servers for you") can be put back on a new server ---------- */
+  const MEMBERS_FILE = path.join(process.env.DATA_DIR || __dirname, "members-backup.json");
+  // the tokens are stored encrypted, with a key made from the Client Secret (never sent anywhere)
+  const mbKey = () => crypto.createHash("sha256").update(`azari-members:${process.env.DISCORD_CLIENT_SECRET || ""}`).digest();
+  const mbSeal = (obj) => {
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv("aes-256-gcm", mbKey(), iv);
+    const data = Buffer.concat([c.update(JSON.stringify(obj), "utf8"), c.final()]);
+    return Buffer.concat([iv, c.getAuthTag(), data]).toString("base64");
+  };
+  const mbOpen = (s) => {
+    try {
+      const b = Buffer.from(String(s), "base64");
+      const d = crypto.createDecipheriv("aes-256-gcm", mbKey(), b.subarray(0, 12));
+      d.setAuthTag(b.subarray(12, 28));
+      return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8"));
+    } catch {
+      return null;
+    }
+  };
+  let mbStore = null;
+  const mbAll = () => {
+    if (!mbStore) {
+      try {
+        mbStore = JSON.parse(fs.readFileSync(MEMBERS_FILE, "utf8")) || {};
+      } catch {
+        mbStore = {};
+      }
+    }
+    return mbStore;
+  };
+  const mbSave = () => {
+    try {
+      fs.writeFileSync(`${MEMBERS_FILE}.tmp`, JSON.stringify(mbStore || {}));
+      fs.renameSync(`${MEMBERS_FILE}.tmp`, MEMBERS_FILE);
+    } catch (e) {
+      console.error("⚠️ Member backup: could not save:", e?.message || e);
+    }
+  };
+  const mbRedirect = () => `${dashBase()}/verify/callback`;
+  const mbReady = () => (oauthOn() && dashBase() ? "" : !oauthOn() ? t("il manque la variable **DISCORD_CLIENT_SECRET** (Developer Portal → OAuth2 → Client Secret) dans les variables de l'hébergeur.", "DISCORD_CLIENT_SECRET is missing.") : t("le site du bot n'a pas d'adresse : mets la variable **DASHBOARD_URL**.", "DASHBOARD_URL is missing."));
+  const mbPage = (title, msg, good) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Azari · Vérification</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d0a1a;color:#eeeaff;font:16px/1.6 system-ui,sans-serif;padding:16px}div{max-width:430px;width:100%;background:#161126;border:1px solid #2a2144;border-radius:18px;padding:28px;text-align:center}img{width:64px;height:64px}h1{font-size:22px;margin:10px 0 6px;color:${good ? "#57f287" : "#ff5c7a"}}p{color:#a79fc7;margin:10px 0 0}</style></head><body><div><img src="/img/kz_kazuki.gif" alt=""><h1>${title}</h1><p>${msg}</p></div></body></html>`;
+  async function mbToken(body) {
+    const r = await fetch("https://discord.com/api/oauth2/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: process.env.CLIENT_ID, client_secret: process.env.DISCORD_CLIENT_SECRET, ...body }), signal: AbortSignal.timeout(10_000) }).then((x) => x.json()).catch(() => null);
+    return r?.access_token ? { access: r.access_token, refresh: r.refresh_token, exp: Date.now() + (Number(r.expires_in) || 604800) * 1000 - 60_000, scope: r.scope || "" } : null;
+  }
+  /* the pages of the verification (no session needed: anyone can agree for themselves) */
+  async function mbRequest(req, res, url) {
+    if (url.pathname === "/verify") {
+      if (mbReady()) return send(res, 503, mbPage("Pas encore prêt", "La vérification n'est pas encore configurée. Préviens le staff."), "text/html; charset=utf-8");
+      const state = crypto.randomBytes(16).toString("hex");
+      const q = new URLSearchParams({ client_id: process.env.CLIENT_ID, response_type: "code", scope: "identify guilds.join", redirect_uri: mbRedirect(), state, prompt: "consent" });
+      return send(res, 302, "", "text/plain", { location: `https://discord.com/oauth2/authorize?${q}`, "set-cookie": `kz_vstate=${state}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600` });
+    }
+    // /verify/callback
+    const code = url.searchParams.get("code") || "";
+    const state = url.searchParams.get("state") || "";
+    const page = (title, msg, good = false) => send(res, good ? 200 : 400, mbPage(title, msg, good), "text/html; charset=utf-8");
+    if (url.searchParams.get("error")) return page("Annulé", "Tu n'as pas donné ton accord : rien n'a été enregistré.");
+    if (!code || !state || state !== cookieOf(req).kz_vstate) return page("Lien expiré", "Recommence en cliquant sur le bouton dans le serveur.");
+    const tok = await mbToken({ grant_type: "authorization_code", code, redirect_uri: mbRedirect() });
+    if (!tok || !/guilds\.join/.test(tok.scope)) return page("Échec", "Discord n'a pas validé la vérification. Réessaie dans un instant.");
+    const me = await fetch("https://discord.com/api/users/@me", { headers: { authorization: `Bearer ${tok.access}` }, signal: AbortSignal.timeout(10_000) }).then((r) => r.json()).catch(() => null);
+    if (!me?.id) return page("Échec", "Impossible de lire ton compte. Réessaie.");
+    mbAll()[me.id] = { t: mbSeal(tok), at: Date.now(), name: String(me.username || "").slice(0, 40) };
+    mbSave();
+    // the verified role on the server
+    const cfg = db.cfg.memberBackup;
+    for (const guild of client?.guilds?.cache?.values?.() || []) {
+      if (!cfg.roleId || !guild.roles.cache.get(cfg.roleId)) continue;
+      const m = await guild.members.fetch(me.id).catch(() => null);
+      await m?.roles?.add?.(cfg.roleId, "member backup: verified").catch(() => {});
+    }
+    console.log(`🔐 Member backup: ${me.username} verified (${Object.keys(mbAll()).length} in total)`);
+    return send(res, 303, "", "text/plain", { location: "/verify/ok", "set-cookie": "kz_vstate=; Path=/; Max-Age=0" });
+  }
+  /* a fresh access token for one member (refreshed when it is too old) */
+  async function mbAccess(id) {
+    const e = mbAll()[id];
+    let tok = e && mbOpen(e.t);
+    if (!tok) return null;
+    if (tok.exp < Date.now()) {
+      tok = await mbToken({ grant_type: "refresh_token", refresh_token: tok.refresh });
+      if (!tok) {
+        delete mbAll()[id]; // they removed the app from their account: forgotten
+        return null;
+      }
+      e.t = mbSeal(tok);
+    }
+    return tok.access;
+  }
+  function mbPanel() {
+    const cfg = db.cfg.memberBackup;
+    const e = embed(0x5865f2).setTitle(cfg.title || t("🗄️  Vérification pour la backup", "🗄️  Backup verification")).setDescription(cfg.text || t("Si le serveur saute ou se fait bannir, tu seras **automatiquement rajouté** au nouveau serveur !\n\nClique sur le bouton, puis sur **Autoriser**. Le bot ne demande que ton pseudo et la permission de te rajouter à un serveur : ni e-mail, ni la liste de tes serveurs.", "If the server is deleted, you will be added back automatically."));
+    return { embeds: [e], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(`${dashBase()}/verify`).setLabel("Backup").setEmoji("🗄️"))] };
+  }
+  /* everyone who agreed is put on this server, slowly (Discord's limits are followed by discord.js) */
+  let mbPulling = false;
+  async function mbPull(guild, progress) {
+    if (mbPulling) return null;
+    mbPulling = true;
+    const r = { added: 0, already: 0, failed: 0, gone: 0 };
+    try {
+      const ids = Object.keys(mbAll());
+      for (const [k, id] of ids.entries()) {
+        const access = await mbAccess(id);
+        if (!access) {
+          r.gone++;
+          continue;
+        }
+        try {
+          const res = await client.rest.put(`/guilds/${guild.id}/members/${id}`, { body: { access_token: access } });
+          if (res?.user) r.added++;
+          else r.already++; // 204: already a member
+        } catch (e) {
+          r.failed++;
+          if (e?.code === 30001) break; // the server is full (100 servers per account or 250 000 members)
+        }
+        if (k % 10 === 9) await progress?.(r, k + 1, ids.length);
+      }
+      mbSave();
+    } finally {
+      mbPulling = false;
+    }
+    return r;
+  }
+  H.backup_membres = async (i, sub) => {
+    const cfg = db.cfg.memberBackup;
+    if (sub === "membres-panel") {
+      const missing = mbReady();
+      if (missing) return reply(i, no(t(`Pas encore prêt : ${missing}`, `Not ready: ${missing}`)));
+      const role = i.options.getRole("role");
+      if (role) cfg.roleId = role.id;
+      for (const [opt, key] of [["titre", "title"], ["texte", "text"]]) {
+        const v = i.options.getString(opt);
+        if (v !== null) cfg[key] = v === "-" ? "" : v.replace(/\\n/g, "\n").slice(0, key === "text" ? 2000 : 200);
+      }
+      save(true);
+      const channel = i.options.getChannel("salon") || i.channel;
+      const m = await Promise.resolve(channel?.send?.(mbPanel())).catch(() => null);
+      return reply(i, m ? ok(t(`Panel posté dans ${channel}.\n⚠️ Dans le **Developer Portal** → ton bot → **OAuth2** → **Redirects**, ajoute ce lien :\n\`${mbRedirect()}\``, `Panel posted. Add this redirect in the Developer Portal: ${mbRedirect()}`)) : no(t("Je n'ai pas pu poster dans ce salon.", "I could not post in this channel.")));
+    }
+    if (sub === "membres-stats") {
+      const all = mbAll();
+      const n = Object.keys(all).length;
+      const here = [...(i.guild.members?.cache?.keys?.() || [])].filter((id) => all[id]).length;
+      return reply(i, ok(t(`🗄️ **${n}** membre(s) ont validé la backup (dont **${here}** sur ce serveur).`, `🗄️ ${n} member(s) verified.`)));
+    }
+    if (sub === "membres-ajouter") {
+      const n = Object.keys(mbAll()).length;
+      if (!n) return reply(i, no(t("Personne n'a encore validé la backup.", "Nobody verified yet.")));
+      if (!i.guild.members?.me?.permissions?.has?.(P.CreateInstantInvite)) return reply(i, no(t("Il me faut la permission **Créer une invitation** sur ce serveur pour y ajouter des membres.", "I need the Create Invite permission.")));
+      await i.deferReply({ flags: ephemeral });
+      await i.editReply(t(`⏳ J'ajoute **${n}** membre(s) à **${i.guild.name}**… ça peut prendre plusieurs minutes.`, `⏳ Adding ${n} member(s)…`));
+      const r = await mbPull(i.guild, (x, done, total) => i.editReply(t(`⏳ ${done}/${total} · ✅ ${x.added} ajouté(s) · déjà là : ${x.already}`, `⏳ ${done}/${total}`)).catch(() => {}));
+      if (!r) return i.editReply(no(t("Un ajout est déjà en cours.", "Already running.")));
+      console.log(`🗄️ Member backup pulled into ${i.guild.name}: ${r.added} added, ${r.already} already, ${r.failed} failed, ${r.gone} gone`);
+      return i.editReply(ok(t(`Terminé sur **${i.guild.name}** : ✅ **${r.added}** ajouté(s), ${r.already} déjà là${r.failed ? `, ${r.failed} échec(s) (bannis ou trop de serveurs)` : ""}${r.gone ? `, ${r.gone} ont retiré leur accord` : ""}.`, `Done: ${r.added} added.`))).catch(() => i.user.send(`✅ ${r.added}`).catch(() => {}));
+    }
+  };
 
   H.indexadmin = async (i) => {
     if (need_perm(i, P.ManageGuild)) return;
