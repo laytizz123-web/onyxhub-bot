@@ -4558,6 +4558,7 @@ const tools = (() => {
     if (!next.cfg.supporter.langs || typeof next.cfg.supporter.langs !== "object") next.cfg.supporter.langs = {}; // channel id -> "fr" | "en"
     if (next.cfg.supporter.channelId && !next.cfg.supporter.channels.length) next.cfg.supporter.channels = [next.cfg.supporter.channelId]; // older version: one channel
     next.cfg.supporter.channelId = "";
+    if (/^\/?kazuki/i.test(String(next.cfg.supporter.statusText || "").trim())) next.cfg.supporter.statusText = "/azari"; // the old name of the server
     if (!next.cfg.values.overrides || typeof next.cfg.values.overrides !== "object" || Array.isArray(next.cfg.values.overrides)) next.cfg.values.overrides = {};
     for (const k of ["words", "channels", "roles"]) if (!Array.isArray(next.cfg.badwords[k])) next.cfg.badwords[k] = k === "words" ? BADWORDS_DEFAULT() : [];
     if (!Array.isArray(next.cfg.vouch.roles)) next.cfg.vouch.roles = [];
