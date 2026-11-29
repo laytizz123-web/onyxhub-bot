@@ -9233,7 +9233,15 @@ const tools = (() => {
       else await member.roles.remove(roleId, reason);
       return true;
     } catch (error) {
-      console.error("⚠️ Supporter role:", error?.message || error);
+      if (error?.code === 10011) {
+        // the role was deleted: forgotten, so it is not tried again for every member
+        const cfg = db.cfg.supporter;
+        const kind = roleId === cfg.tagRole ? "tag" : "statut";
+        if (roleId === cfg.tagRole) cfg.tagRole = "";
+        if (roleId === cfg.statusRole) cfg.statusRole = "";
+        save(true);
+        console.error(`⚠️ Supporter: the ${kind} role was deleted, it is turned off. Choose a new one with /supporter ${kind}.`);
+      } else console.error("⚠️ Supporter role:", error?.message || error);
       return false;
     }
   }
@@ -11503,7 +11511,9 @@ const tools = (() => {
         return true;
       }
     } catch (error) {
-      console.error("⚠️ Tools error:", error?.message || error);
+      const what = i.commandName ? `/${i.commandName}` : i.customId ? `"${String(i.customId).split(":").slice(0, 2).join(":")}"` : "?";
+      const age = i.createdTimestamp ? ` ${((Date.now() - i.createdTimestamp) / 1000).toFixed(1)} s after the click` : "";
+      console.error(`⚠️ Tools error (${what},${age}):`, error?.message || error);
       const message = { content: no(t("Une erreur est survenue.", "Something went wrong.")), flags: ephemeral };
       if (i.deferred || i.replied) await i.followUp(message).catch(() => {});
       else await i.reply(message).catch(() => {});
