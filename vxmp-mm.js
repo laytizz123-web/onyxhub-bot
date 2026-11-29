@@ -4496,6 +4496,7 @@ const tools = (() => {
       translate: { on: true },
       tickets: { inactiveH: 48, closeH: 24 }, // 0 = no automatic closing
       music: { volume: 60 }, // /musique
+      backup: { channelId: "", everyH: 24, lastAt: 0 }, // /backup auto
       ticketsys: { seeded: false, types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
       commandsOnly: { channels: [] },
       eco: { shop: [], perMessage: 2, dailyMin: 100, dailyMax: 200 },
@@ -5129,6 +5130,23 @@ const tools = (() => {
           .addBooleanOption((o) => o.setName("etoiles").setDescription(t("Afficher les petites étoiles", "Show the little sparkles")))
           .addBooleanOption((o) => o.setName("reset").setDescription(t("Tout remettre comme à l'origine", "Back to the original look")))
       ),
+      // backups of the server and of the bot's data
+      D(
+        P.Administrator,
+        cmd("backup", t("Sauvegarder et remettre le serveur et toutes les données du bot", "Back up and restore the server and all the bot's data"))
+          .addSubcommand((s) => s.setName("creer").setDescription(t("Faire une sauvegarde maintenant (tu reçois le fichier)", "Make a backup now")).addStringOption((o) => o.setName("nom").setDescription(t("Un nom pour t'y retrouver", "A name")).setMaxLength(60)))
+          .addSubcommand((s) => s.setName("liste").setDescription(t("Voir les sauvegardes", "See the backups")))
+          .addSubcommand((s) =>
+            s
+              .setName("charger")
+              .setDescription(t("Remettre une sauvegarde (avec confirmation)", "Restore a backup"))
+              .addStringOption((o) => o.setName("id").setDescription(t("La sauvegarde (vide = la dernière)", "The backup (empty = the last one)")).setAutocomplete(true))
+              .addAttachmentOption((o) => o.setName("fichier").setDescription(t("Ou le fichier azari-backup-….json", "Or the backup file")))
+              .addStringOption((o) => o.setName("quoi").setDescription(t("Quoi remettre (tout par défaut)", "What to restore")).addChoices({ name: t("tout", "everything"), value: "tout" }, { name: t("salons et rôles", "channels and roles"), value: "serveur" }, { name: t("données du bot (XP, pièces, réglages)", "bot data"), value: "donnees" }))
+          )
+          .addSubcommand((s) => s.setName("auto").setDescription(t("Sauvegarde automatique envoyée dans un salon privé", "Automatic backup in a private channel")).addChannelOption((o) => o.setName("salon").setDescription(t("Le salon (privé !)", "The (private) channel")).addChannelTypes(ChannelType.GuildText)).addIntegerOption((o) => o.setName("heures").setDescription(t("Toutes les combien d'heures (0 = couper)", "Every how many hours (0 = off)")).setMinValue(0).setMaxValue(168)))
+          .addSubcommand((s) => s.setName("supprimer").setDescription(t("Supprimer une sauvegarde", "Delete a backup")).addStringOption((o) => o.setName("id").setDescription(t("La sauvegarde", "The backup")).setRequired(true).setAutocomplete(true)))
+      ),
       // the server's own ticket system, set up from A to Z
       D(
         P.ManageMessages,
@@ -5572,7 +5590,7 @@ const tools = (() => {
     }
     return out.filter((c) => !MM_ONLY.has(c.name));
   }
-  const NAMES = new Set(["rank", "leaderboard", "levels", "xp", "ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "clearwarns", "clear", "welcome", "rolepanel", "poll", "giveaway", "suggest", "suggestions", "8ball", "coinflip", "dice", "avatar", "userinfo", "serverinfo", "ping", "help", "logs", "security", "setup", "quiz", "autoquiz", "lock", "unlock", "ticketpanel", "apps", "vouch", "vouchadmin", "vocadmin", "antilink", "antispam", "traduction", "reglement", "scam", "scamcheck", "tickets", "commandsonly", "antibadwords", "mmstats", "coins", "ecoadmin", "morpion", "puissance4", "emoji", "supporter", "dashboard", "pingroles", "salons", "fonds", "theme", "comptage", "compteurs", "invites", "ticket", "musique"]);
+  const NAMES = new Set(["rank", "leaderboard", "levels", "xp", "ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "clearwarns", "clear", "welcome", "rolepanel", "poll", "giveaway", "suggest", "suggestions", "8ball", "coinflip", "dice", "avatar", "userinfo", "serverinfo", "ping", "help", "logs", "security", "setup", "quiz", "autoquiz", "lock", "unlock", "ticketpanel", "apps", "vouch", "vouchadmin", "vocadmin", "antilink", "antispam", "traduction", "reglement", "scam", "scamcheck", "tickets", "commandsonly", "antibadwords", "mmstats", "coins", "ecoadmin", "morpion", "puissance4", "emoji", "supporter", "dashboard", "pingroles", "salons", "fonds", "theme", "comptage", "compteurs", "invites", "ticket", "musique", "backup"]);
 
   /* ---------- command handlers ---------- */
   const H = {};
@@ -7330,7 +7348,7 @@ const tools = (() => {
       [t("🧹 Messages", "🧹 Messages"), "`/clear`", P.ManageMessages],
       [t("🔒 Salons", "🔒 Channels"), "`/lock` `/unlock` `/vocadmin create` `/vocadmin hub`", P.ManageChannels],
       [t("🎭 Rôles", "🎭 Roles"), "`/rolepanel`", P.ManageRoles],
-      [t("⚙️ Réglages", "⚙️ Settings"), "`/welcome` `/giveaway` `/suggestions` `/logs` `/security` `/antilink` `/antispam` `/ticket` `/ticketpanel` `/apps` `/traduction`", P.ManageGuild],
+      [t("⚙️ Réglages", "⚙️ Settings"), "`/welcome` `/giveaway` `/suggestions` `/logs` `/security` `/antilink` `/antispam` `/ticket` `/backup` `/ticketpanel` `/apps` `/traduction`", P.ManageGuild],
       [t("💳 PayPal (staff)", "💳 PayPal (staff)"), "`/paypal`", P.ManageMessages],
       [t("🛡️ Modération+", "🛡️ Moderation+"), "`/scam` `/antibadwords` `/commandsonly` `/tickets` `/ecoadmin` `/comptage` `/compteurs`", P.ManageGuild],
       [t("👑 Admin", "👑 Admin"), MM_ON ? "`/setup` `/reglement` `/panel` `/access` `/tiers`" : "`/setup` `/reglement`", P.Administrator],
@@ -10806,6 +10824,163 @@ const tools = (() => {
     return i.reply({ content: note, flags: ephemeral, allowedMentions: { parse: [] } });
   };
 
+  /* ---------- /backup: the server (channels, roles, who has which role) and every setting and stat of the bot, in one file ---------- */
+  const BACKUP_DIR = path.join(process.env.DATA_DIR || __dirname, "backups");
+  const BACKUP_KEEP = 10;
+  const backupConfirm = new Map(); // user id -> { id, what, exp }
+  const backupList = () => {
+    try {
+      return fs
+        .readdirSync(BACKUP_DIR)
+        .filter((f) => /^[\w-]+\.json$/.test(f))
+        .map((f) => {
+          try {
+            const b = JSON.parse(fs.readFileSync(path.join(BACKUP_DIR, f), "utf8"));
+            return { id: f.slice(0, -5), name: b.name || "", at: b.at || 0, by: b.by || "", channels: b.server?.channels?.length || 0, roles: b.server?.roles?.length || 0, members: Object.keys(b.data?.xp || {}).length };
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.at - a.at);
+    } catch {
+      return [];
+    }
+  };
+  const backupRead = (id) => {
+    if (!/^[\w-]+$/.test(String(id || ""))) return null;
+    try {
+      return JSON.parse(fs.readFileSync(path.join(BACKUP_DIR, `${id}.json`), "utf8"));
+    } catch {
+      return null;
+    }
+  };
+  const backupOk = (b) => Boolean(b && b.azariBackup === 1 && b.server && Array.isArray(b.server.channels) && Array.isArray(b.server.roles) && b.data && typeof b.data === "object" && b.data.cfg);
+  function backupStore(b) {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const id = `${new Date(b.at).toISOString().slice(0, 16).replace(/[:T]/g, "-")}-${crypto.randomBytes(2).toString("hex")}`;
+    fs.writeFileSync(path.join(BACKUP_DIR, `${id}.json`), JSON.stringify(b));
+    // only the last ones are kept on the host (the files sent on Discord stay)
+    for (const old of backupList().slice(BACKUP_KEEP)) fs.rmSync(path.join(BACKUP_DIR, `${old.id}.json`), { force: true });
+    return id;
+  }
+  async function makeBackup(guild, name, by) {
+    await Promise.resolve(guild.members?.fetch?.()).catch(() => null);
+    save(true);
+    const b = { azariBackup: 1, name: String(name || "").slice(0, 60), at: Date.now(), by: by || "", guild: { id: guild.id, name: guild.name }, server: snapshotGuild(guild), data: JSON.parse(JSON.stringify(db)) };
+    const id = backupStore(b);
+    return { id, b };
+  }
+  const backupFile = (id, b) => new AttachmentBuilder(Buffer.from(JSON.stringify(b)), { name: `azari-backup-${id}.json` });
+  const backupLine = (x) => `\`${x.id}\`${x.name ? ` **${x.name}**` : ""} · <t:${Math.floor(x.at / 1000)}:R> · ${x.channels} salons, ${x.roles} rôles, ${x.members} membres avec de l'XP`;
+  /* the bot's data are put back: everything the backup had replaces what is there now */
+  function backupRestoreData(data) {
+    fs.writeFileSync(`${FILE}.before-restore`, JSON.stringify(db)); // just in case
+    fs.writeFileSync(FILE, JSON.stringify(data));
+    load();
+    save(true);
+    gfx.setTheme?.(db.cfg.theme);
+  }
+  async function backupAutoTick() {
+    const cfg = db.cfg.backup;
+    if (!cfg.channelId || !(cfg.everyH > 0) || Date.now() - (cfg.lastAt || 0) < cfg.everyH * 3600_000) return;
+    const channel = await Promise.resolve(client?.channels?.fetch?.(cfg.channelId)).catch(() => null);
+    if (!channel?.guild || !channel.send) return;
+    cfg.lastAt = Date.now();
+    save(true);
+    const { id, b } = await makeBackup(channel.guild, t("automatique", "automatic"), "");
+    await channel.send({ content: t(`💾 Sauvegarde automatique \`${id}\` : ${b.server.channels.length} salons, ${b.server.roles.length} rôles, toutes les données du bot. Garde ce fichier : \`/backup charger fichier:\` le remet.`, `💾 Automatic backup \`${id}\`.`), files: [backupFile(id, b)] }).catch((e) => console.error("⚠️ Backup:", e?.message || e));
+  }
+  H.backup = async (i) => {
+    if (need_perm(i, P.Administrator)) return;
+    const sub = i.options.getSubcommand();
+    if (sub === "creer") {
+      await i.deferReply({ flags: ephemeral });
+      const { id, b } = await makeBackup(i.guild, i.options.getString("nom"), i.user.id);
+      return i.editReply({
+        content: ok(t(`Sauvegarde \`${id}\` faite : **${b.server.channels.length}** salons et catégories, **${b.server.roles.length}** rôles, les rôles de **${Object.keys(b.server.members || {}).length}** membres, et toutes les données du bot (XP, pièces, réglages, tickets, vouches…).\n📎 **Télécharge le fichier ci-dessous** et garde-le : s'il arrive quelque chose à l'hébergeur, \`/backup charger fichier:\` remet tout.`, `Backup \`${id}\` done. Download the file below and keep it.`)),
+        files: [backupFile(id, b)],
+      });
+    }
+    if (sub === "liste") {
+      const list = backupList();
+      const cfg = db.cfg.backup;
+      return i.reply({ flags: ephemeral, allowedMentions: { parse: [] }, embeds: [embed(0x8f63ff).setTitle(t("💾  Sauvegardes", "💾  Backups")).setDescription(list.map(backupLine).join("\n") || t("*Aucune. Fais-en une avec `/backup creer`.*", "*None yet.*")).addFields({ name: t("Automatique", "Automatic"), value: cfg.channelId && cfg.everyH > 0 ? t(`toutes les **${cfg.everyH} h** dans <#${cfg.channelId}>`, `every ${cfg.everyH} h in <#${cfg.channelId}>`) : t("coupée (`/backup auto`)", "off (`/backup auto`)") }).setFooter({ text: t(`Les ${BACKUP_KEEP} dernières sont gardées sur l'hébergeur.`, `The last ${BACKUP_KEEP} are kept on the host.`) })] });
+    }
+    if (sub === "auto") {
+      const channel = i.options.getChannel("salon");
+      const every = i.options.getInteger("heures");
+      const cfg = db.cfg.backup;
+      if (every === 0) {
+        cfg.channelId = "";
+        save(true);
+        return reply(i, ok(t("Sauvegarde automatique coupée.", "Automatic backup off.")));
+      }
+      if (!channel) return reply(i, no(t("Choisis le salon (privé, réservé au staff) où envoyer les sauvegardes.", "Pick the (private) channel for the backups.")));
+      cfg.channelId = channel.id;
+      cfg.everyH = every || 24;
+      cfg.lastAt = 0; // the first one right away
+      save(true);
+      backupAutoTick().catch(() => {});
+      return reply(i, ok(t(`Une sauvegarde sera envoyée dans ${channel} toutes les **${cfg.everyH} h** (la première maintenant). ⚠️ Mets ce salon en **privé** : le fichier contient les réglages du serveur.`, `A backup will be sent in ${channel} every ${cfg.everyH} h.`)));
+    }
+    if (sub === "supprimer") {
+      const id = i.options.getString("id");
+      if (!backupRead(id)) return reply(i, no(t("Sauvegarde introuvable : choisis-la dans la liste.", "Backup not found.")));
+      fs.rmSync(path.join(BACKUP_DIR, `${id}.json`), { force: true });
+      return reply(i, ok(t(`Sauvegarde \`${id}\` supprimée.`, `Backup \`${id}\` deleted.`)));
+    }
+    if (sub === "charger") {
+      const what = i.options.getString("quoi") || "tout";
+      let id = i.options.getString("id");
+      const file = i.options.getAttachment("fichier");
+      if (file) {
+        await i.deferReply({ flags: ephemeral });
+        const b = file.size <= 25_000_000 ? await fetch(file.url, { signal: AbortSignal.timeout(20_000) }).then((r) => r.json()).catch(() => null) : null;
+        if (!backupOk(b)) return i.editReply(no(t("Ce fichier n'est pas une sauvegarde d'Azari (un fichier `azari-backup-….json`).", "This file is not an Azari backup.")));
+        id = backupStore(b);
+      } else if (!id) {
+        id = backupList()[0]?.id;
+        if (!id) return reply(i, no(t("Aucune sauvegarde. Choisis un `id` ou envoie le `fichier`.", "No backup. Give an `id` or the `fichier`.")));
+      }
+      const b = backupRead(id);
+      if (!backupOk(b)) return (i.deferred ? i.editReply.bind(i) : (x) => reply(i, x))(no(t("Sauvegarde introuvable : choisis-la dans la liste.", "Backup not found.")));
+      backupConfirm.set(i.user.id, { id, what, exp: Date.now() + 120_000 });
+      const parts = { tout: t("les **salons, rôles** et **toutes les données du bot**", "channels, roles and all the bot's data"), serveur: t("les **salons et rôles** qui manquent (rien n'est supprimé)", "the missing channels and roles"), donnees: t("**toutes les données du bot** (XP, pièces, réglages…) : celles d'aujourd'hui sont remplacées", "all the bot's data") }[what];
+      const body = {
+        content: t(`⚠️ Remettre la sauvegarde \`${id}\` du <t:${Math.floor(b.at / 1000)}:f> (${b.guild?.name || "?"}) ?\nÇa remet ${parts}.${what !== "serveur" ? "\nLes XP, pièces et réglages actuels seront **remplacés** par ceux de la sauvegarde." : ""}`, `Restore backup \`${id}\`?`),
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("bk:yes").setLabel(t("Oui, remettre", "Yes, restore")).setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId("bk:no").setLabel(t("Annuler", "Cancel")).setStyle(ButtonStyle.Secondary))],
+        allowedMentions: { parse: [] },
+      };
+      return i.deferred ? i.editReply(body) : i.reply({ ...body, flags: ephemeral });
+    }
+  };
+  async function backupButton(i, kind) {
+    const pending = backupConfirm.get(i.user.id);
+    backupConfirm.delete(i.user.id);
+    if (kind === "no") return i.update({ content: t("Rien n'a été changé.", "Nothing was changed."), components: [] });
+    if (!i.memberPermissions?.has?.(P.Administrator)) return reply(i, no(t("Réservé aux administrateurs.", "Admins only.")));
+    if (!pending || pending.exp < Date.now()) return i.update({ content: no(t("Cette confirmation a expiré. Refais `/backup charger`.", "This confirmation expired.")), components: [] });
+    const b = backupRead(pending.id);
+    if (!backupOk(b)) return i.update({ content: no(t("Sauvegarde introuvable.", "Backup not found.")), components: [] });
+    await i.update({ content: t("⏳ Je remets la sauvegarde… (ça peut prendre un moment)", "⏳ Restoring…"), components: [] });
+    const lines = [];
+    if (pending.what !== "serveur") {
+      backupRestoreData(b.data);
+      lines.push(t(`💾 Données du bot remises : ${Object.keys(db.xp || {}).length} membres avec de l'XP, ${Object.keys(db.coins || {}).length} avec des pièces, tous les réglages.`, "💾 Bot data restored."));
+    }
+    if (pending.what !== "donnees") {
+      const r = await restoreGuild(i.guild, b.server);
+      lines.push(t(`🏗️ Serveur : ${r.made} salon(s) et ${r.rolesMade} rôle(s) recréés, rôles redonnés à ${r.given} membre(s)${r.failed ? `, ${r.failed} échec(s)` : ""}.`, `🏗️ Server: ${r.made} channels, ${r.rolesMade} roles made.`));
+    }
+    console.log(`♻️ /backup charger ${pending.id} (${pending.what}) by ${i.user.username}`);
+    return i.editReply({ content: ok(lines.join("\n")) }).catch(() => i.user.send(ok(lines.join("\n"))).catch(() => {}));
+  }
+  async function backupAutocomplete(i) {
+    const q = String(i.options.getFocused?.() || "").toLowerCase();
+    return i.respond(backupList().filter((x) => !q || x.id.includes(q) || x.name.toLowerCase().includes(q)).slice(0, 25).map((x) => ({ name: `${new Date(x.at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}${x.name ? ` · ${x.name}` : ""} · ${x.channels} salons`.slice(0, 100), value: x.id }))).catch(() => {});
+  }
+
   H.indexadmin = async (i) => {
     if (need_perm(i, P.ManageGuild)) return;
     const sub = i.options.getSubcommand();
@@ -11397,6 +11572,11 @@ const tools = (() => {
         return true;
       }
       if (i.isAutocomplete?.() && i.commandName === "ticket") return (await tkAutocomplete(i), true);
+      if (i.isAutocomplete?.() && i.commandName === "backup") return (await backupAutocomplete(i), true);
+      if (typeof i.customId === "string" && i.customId.startsWith("bk:")) {
+        await backupButton(i, i.customId.slice(3));
+        return true;
+      }
       if (typeof i.customId === "string" && i.customId.startsWith("mu:")) {
         await musicButton(i, i.customId.slice(3));
         return true;
@@ -11547,6 +11727,7 @@ const tools = (() => {
       refreshXpBoard().catch((e) => console.error("⚠️ xp board:", e?.message || e));
       tickCounters().catch((e) => console.error("⚠️ counters:", e?.message || e));
       scanSupporters().catch((e) => console.error("⚠️ supporters:", e?.message || e));
+      backupAutoTick().catch((e) => console.error("⚠️ backup:", e?.message || e));
       // the invites of each server are read once the bot is connected (needed to know who invited a newcomer)
       for (const g of client.guilds?.cache?.values?.() || []) if (!inviteUses.has(g.id)) cacheInvites(g).catch(() => {});
     }, 30_000);
