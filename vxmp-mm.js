@@ -6961,16 +6961,35 @@ const tools = (() => {
   function armQuiz(channelId) {
     const running = quizzes.get(channelId);
     if (!running) return;
+    clearTimeout(running.timer);
+    running.at = Date.now();
     running.timer = setTimeout(() => expireQuiz(channelId), QUIZ_SECONDS * 1000);
     running.timer.unref?.();
+  }
+  /* a quiz that was never shown (Discord too slow) or that should be over does not block the channel */
+  function quizBusy(channelId) {
+    const q = quizzes.get(channelId);
+    if (!q) return false;
+    if (q.timer && q.at && Date.now() - q.at < (QUIZ_SECONDS + 15) * 1000) return true;
+    clearTimeout(q.timer);
+    quizzes.delete(channelId);
+    return false;
   }
 
   async function startQuiz(i, type) {
     if (!canRead) return reply(i, no(t("Le quiz a besoin de lire les messages : active « Message Content Intent » dans le Developer Portal (onglet Bot), puis redémarre le bot.", "The quiz needs to read messages: switch on \"Message Content Intent\" in the Developer Portal (Bot tab), then restart the bot.")));
-    if (quizzes.has(i.channelId)) return reply(i, no(t("Un quiz est déjà en cours dans ce salon.", "A quiz is already running in this channel.")));
+    if (quizBusy(i.channelId)) return reply(i, no(t("Un quiz est déjà en cours dans ce salon.", "A quiz is already running in this channel.")));
+    await i.deferReply(); // the picture takes a moment: Discord is told to wait
     const body = buildQuiz(type, i.channel);
-    await i.reply(body);
     armQuiz(i.channelId);
+    try {
+      await i.editReply(body);
+    } catch (error) {
+      // not shown: the quiz is forgotten, so it does not block the channel
+      clearTimeout(quizzes.get(i.channelId)?.timer);
+      quizzes.delete(i.channelId);
+      throw error;
+    }
   }
 
   /* ---------- automatic quiz: one every N minutes (30 by default) in the chosen channel ---------- */
@@ -6987,11 +7006,13 @@ const tools = (() => {
     cfg.nextAt = now + cfg.minutes * 60_000;
     save();
     const channel = await Promise.resolve(client?.channels?.fetch?.(cfg.channelId)).catch(() => null);
-    if (!channel?.isTextBased?.() || quizzes.has(channel.id)) return;
+    if (!channel?.isTextBased?.() || quizBusy(channel.id)) return;
     const body = buildQuiz("random", channel);
+    armQuiz(channel.id);
     try {
       await channel.send(body);
     } catch (error) {
+      clearTimeout(quizzes.get(channel.id)?.timer);
       quizzes.delete(channel.id);
       console.error("⚠️ Auto quiz could not be posted:", error?.message || error);
       return;
