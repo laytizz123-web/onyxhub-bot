@@ -12048,15 +12048,17 @@ const tools = (() => {
     const th = PF_THEMES().find((x) => x[0] === theme);
     const co = PF_COLOURS().find((x) => x[0] === colour);
     const ratios = kind === "pfp" ? "1x1,4x5,3x4,9x16,10x16" : "21x9,32x9,48x9,16x9";
+    const pageKey = Math.floor(Date.now() / 600_000); // a new set of pages every 10 minutes
     const tries = [ratios, ""]; // with the right shape first, then any shape
     for (const r of tries) {
-      const q = new URLSearchParams({ purity: "100", categories: th ? th[3] : "110", sorting: "random", seed: Math.random().toString(36).slice(2, 8) });
+      // the best liked pictures of the last year (not just any), on a random page among the first ones
+      const q = new URLSearchParams({ purity: "100", categories: th ? th[3] : "110", sorting: "toplist", topRange: "1y", order: "desc", page: String(1 + Math.floor(Math.random() * (r ? 3 : 5))) });
       if (th?.[2]) q.set("q", th[2]);
       if (co) q.set("colors", co[2]);
       if (r) q.set("ratios", r);
       if (kind === "banner") q.set("atleast", "1280x400");
       const url = `https://wallhaven.cc/api/v1/search?${q}`;
-      const key = `${theme}|${colour}|${kind}|${r}`;
+      const key = `${theme}|${colour}|${kind}|${r}|${pageKey}`;
       let hit = pfCache.get(key);
       if (!hit || !hit.list.length || Date.now() - hit.at > 10 * 60_000) {
         const json = await fetch(url, { headers: { "user-agent": "AzariBot/1.0 (Discord bot)" }, signal: AbortSignal.timeout(12_000) })
