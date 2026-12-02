@@ -4464,6 +4464,18 @@ const tools = (() => {
   ];
   // the labels of the first version (Steal a Brainrot) are renamed; the roles stay
   const OLD_CROSS = { "Moins de Garama": "less", "Plus de Garama": "more", "Garama color value": "color", "Dragon value": "dragon", "OG value": "og" };
+  // the positions of /recrutement at the start (changeable)
+  const rcCommon = () => [
+    { label: t("Ton âge et ton pays ?", "Your age and country?"), long: false, required: true },
+    { label: t("Pourquoi veux-tu rejoindre le staff ?", "Why do you want to join the staff?"), long: true, required: true },
+    { label: t("Ton expérience (autres serveurs, rôles…) ?", "Your experience (other servers, roles…)?"), long: true, required: true },
+    { label: t("Tes disponibilités (jours et heures) ?", "Your availability (days and hours)?"), long: false, required: true },
+  ];
+  const RC_DEFAULT_POSITIONS = () => [
+    { id: "support", name: "Support", emoji: "🎧", description: t("Aider les membres et répondre aux tickets", "Help members and answer tickets"), roleId: "", open: true, questions: [...rcCommon(), { label: t("Un membre est perdu dans un ticket : tu fais quoi ?", "A member is lost in a ticket: what do you do?"), long: true, required: true }] },
+    { id: "animateur", name: "Animateur", emoji: "🎉", description: t("Organiser des events, des jeux et des giveaways", "Run events, games and giveaways"), roleId: "", open: true, questions: [...rcCommon(), { label: t("Quels events proposerais-tu ?", "Which events would you run?"), long: true, required: true }] },
+    { id: "moderateur", name: "Modérateur", emoji: "🛡️", description: t("Faire respecter les règles, garder un chat sain", "Enforce the rules, keep the chat clean"), roleId: "", open: true, questions: [...rcCommon(), { label: t("Deux membres s'insultent : tu fais quoi ?", "Two members insult each other: what do you do?"), long: true, required: true }] },
+  ];
   const defaults = () => ({
     xp: {},
     warns: {},
@@ -4484,6 +4496,7 @@ const tools = (() => {
     invitedBy: {}, // member id -> inviter id
     idle: {}, // ticket channel id -> { warnAt, msgId }
     tks: {}, // /ticket channel id -> { type, user, n, at, claimed }
+    recruit: { apps: {}, n: 0, last: {}, history: {}, blacklist: {} }, // /recrutement and /staff
     tkN: 0,
     voc: { hubs: [], rooms: {} },
     setup: { items: [], voiceItems: [], levelRoles: [], autoWelcome: false },
@@ -4499,6 +4512,7 @@ const tools = (() => {
       backup: { channelId: "", everyH: 24, lastAt: 0 }, // /backup auto
       memberBackup: { roleId: "", title: "", text: "" }, // /backup membres-panel
       casino: { roleId: "", categoryId: "", channels: {}, minBet: 10, maxBet: 5000 }, // /casino (server coins only)
+      recruit: { open: true, positions: RC_DEFAULT_POSITIONS(), ranks: [], recruiters: [], baseRoleId: "", reviewChannelId: "", promoChannelId: "", panelChannelId: "", categoryId: "", panels: [], panel: { title: "", description: "", image: "" }, minAccountDays: 30, minServerDays: 3, minLevel: 5, maxWarns: 2, cooldownDays: 14 }, // /recrutement
       invites: { channelId: "", message: "", leave: "", fakeDays: 7 }, // /invites salon: who invited each newcomer
       prefix: { char: "." }, // commands written with a prefix: .ban, .rank…
       ticketsys: { seeded: false, types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
@@ -4587,6 +4601,15 @@ const tools = (() => {
     if (!Number.isFinite(next.vouchN)) next.vouchN = 0;
     if (!Number.isFinite(next.tkN)) next.tkN = 0;
     delete next.cfg.music.radios; // the radios were removed
+    {
+      const rc = next.cfg.recruit;
+      for (const k of ["ranks", "recruiters", "panels"]) if (!Array.isArray(rc[k])) rc[k] = [];
+      if (!Array.isArray(rc.positions)) rc.positions = RC_DEFAULT_POSITIONS();
+      rc.positions = rc.positions.filter((x) => x && x.id && x.name).map((x) => ({ emoji: "📋", description: "", roleId: "", open: true, ...x, questions: Array.isArray(x.questions) ? x.questions.filter((q) => q && q.label).slice(0, 5) : [] }));
+      rc.panel = { ...base.cfg.recruit.panel, ...(rc.panel && typeof rc.panel === "object" ? rc.panel : {}) };
+      next.recruit = { ...base.recruit, ...(raw.recruit || {}) };
+      for (const k of ["apps", "last", "history", "blacklist"]) if (!next.recruit[k] || typeof next.recruit[k] !== "object") next.recruit[k] = {};
+    }
     if (!next.cfg.casino.channels || typeof next.cfg.casino.channels !== "object" || Array.isArray(next.cfg.casino.channels)) next.cfg.casino.channels = {};
     if (!Number.isFinite(next.cfg.music.volume)) next.cfg.music.volume = 60;
     {
@@ -5163,6 +5186,32 @@ const tools = (() => {
           .addSubcommand((s) => s.setName("membres-ajouter").setDescription(t("Rajouter sur CE serveur tous les membres qui ont validé", "Add every verified member to THIS server")))
           .addSubcommand((s) => s.setName("supprimer").setDescription(t("Supprimer une sauvegarde", "Delete a backup")).addStringOption((o) => o.setName("id").setDescription(t("La sauvegarde", "The backup")).setRequired(true).setAutocomplete(true)))
       ),
+      // staff recruitment and the staff ladder
+      D(
+        P.ManageGuild,
+        cmd("recrutement", t("Recrutement staff : postes, questions, conditions, candidatures", "Staff recruitment"))
+          .addSubcommand((s) => s.setName("setup").setDescription(t("Créer rôles, catégorie, salons (candidatures, promotions) et le panel", "Make roles, category, channels and the panel")))
+          .addSubcommand((s) => s.setName("panel").setDescription(t("Reposter / modifier le panel", "Post / change the panel")).addChannelOption((o) => o.setName("salon").setDescription(t("Où (vide = ici)", "Where")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)).addStringOption((o) => o.setName("titre").setDescription(t("Titre (« - » = défaut)", "Title")).setMaxLength(200)).addStringOption((o) => o.setName("texte").setDescription(t("Texte (\\n = à la ligne)", "Text")).setMaxLength(2000)).addStringOption((o) => o.setName("image").setDescription(t("Lien d'une image", "Picture link")).setMaxLength(500)))
+          .addSubcommand((s) => s.setName("ouvrir").setDescription(t("Ouvrir les candidatures (tout ou un poste)", "Open applications")).addStringOption((o) => o.setName("poste").setDescription(t("Un poste (vide = tout)", "A position (empty = all)")).setAutocomplete(true)))
+          .addSubcommand((s) => s.setName("fermer").setDescription(t("Fermer les candidatures (tout ou un poste)", "Close applications")).addStringOption((o) => o.setName("poste").setDescription(t("Un poste (vide = tout)", "A position (empty = all)")).setAutocomplete(true)))
+          .addSubcommand((s) => s.setName("poste-ajouter").setDescription(t("Ajouter un poste", "Add a position")).addStringOption((o) => o.setName("nom").setDescription(t("Ex : Développeur", "E.g. Developer")).setRequired(true).setMaxLength(60)).addStringOption((o) => o.setName("emoji").setDescription("Emoji").setMaxLength(40)).addStringOption((o) => o.setName("description").setDescription(t("Une phrase sur le panel", "A line on the panel")).setMaxLength(100)).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle donné si accepté", "The role given when accepted"))))
+          .addSubcommand((s) => s.setName("poste-modifier").setDescription(t("Modifier un poste", "Change a position")).addStringOption((o) => o.setName("poste").setDescription(t("Le poste", "The position")).setRequired(true).setAutocomplete(true)).addStringOption((o) => o.setName("nom").setDescription(t("Nouveau nom", "New name")).setMaxLength(60)).addStringOption((o) => o.setName("emoji").setDescription("Emoji").setMaxLength(40)).addStringOption((o) => o.setName("description").setDescription("Description").setMaxLength(100)).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle donné si accepté", "The role given when accepted"))))
+          .addSubcommand((s) => s.setName("poste-supprimer").setDescription(t("Supprimer un poste", "Delete a position")).addStringOption((o) => o.setName("poste").setDescription(t("Le poste", "The position")).setRequired(true).setAutocomplete(true)))
+          .addSubcommand((s) => s.setName("question").setDescription(t("Les questions d'un poste (5 max)", "A position's questions")).addStringOption((o) => o.setName("poste").setDescription(t("Le poste", "The position")).setRequired(true).setAutocomplete(true)).addStringOption((o) => o.setName("action").setDescription("Action").setRequired(true).addChoices({ name: t("ajouter", "add"), value: "ajouter" }, { name: t("retirer", "remove"), value: "retirer" }, { name: t("tout vider", "clear"), value: "vider" }, { name: t("questions de base", "default questions"), value: "base" })).addStringOption((o) => o.setName("texte").setDescription(t("La question", "The question")).setMaxLength(45)).addBooleanOption((o) => o.setName("longue").setDescription(t("Grande réponse", "Long answer"))).addBooleanOption((o) => o.setName("obligatoire").setDescription(t("Obligatoire (oui par défaut)", "Required"))).addIntegerOption((o) => o.setName("numero").setDescription(t("Numéro à retirer", "Number to remove")).setMinValue(1).setMaxValue(5)))
+          .addSubcommand((s) => s.setName("conditions").setDescription(t("Conditions pour postuler", "Requirements to apply")).addIntegerOption((o) => o.setName("age_compte").setDescription(t("Âge minimum du compte (jours)", "Minimum account age (days)")).setMinValue(0).setMaxValue(3650)).addIntegerOption((o) => o.setName("jours_serveur").setDescription(t("Jours minimum sur le serveur", "Minimum days on the server")).setMinValue(0).setMaxValue(365)).addIntegerOption((o) => o.setName("niveau").setDescription(t("Niveau XP minimum", "Minimum XP level")).setMinValue(0).setMaxValue(500)).addIntegerOption((o) => o.setName("warns_max").setDescription(t("Avertissements max (-1 = pas de limite)", "Max warnings (-1 = no limit)")).setMinValue(-1).setMaxValue(50)).addIntegerOption((o) => o.setName("delai_jours").setDescription(t("Jours avant de repostuler après une candidature", "Days before applying again")).setMinValue(0).setMaxValue(365)))
+          .addSubcommand((s) => s.setName("recruteurs").setDescription(t("Ajouter / retirer un rôle qui juge les candidatures", "Add / remove a recruiter role")).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle", "The role")).setRequired(true)))
+          .addSubcommand((s) => s.setName("candidatures").setDescription(t("Voir les candidatures en cours", "See the open applications")))
+          .addSubcommand((s) => s.setName("blacklist").setDescription(t("Empêcher / autoriser un membre à postuler", "Block / allow a member from applying")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)))
+      ),
+      cmd("staff", t("L'équipe : promouvoir, rétrograder, retirer, voir le staff", "The team: promote, demote, remove, see the staff"))
+        .addSubcommand((s) => s.setName("liste").setDescription(t("Voir l'équipe par rang", "See the team by rank")))
+        .addSubcommand((s) => s.setName("promouvoir").setDescription(t("Monter un membre au rang suivant (ou au rang choisi)", "Promote a member")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)).addRoleOption((o) => o.setName("rang").setDescription(t("Le rang (vide = le suivant)", "The rank (empty = the next one)"))).addStringOption((o) => o.setName("raison").setDescription(t("Raison (affichée)", "Reason (shown)")).setMaxLength(300)))
+        .addSubcommand((s) => s.setName("retrograder").setDescription(t("Descendre un membre d'un rang", "Demote a member")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)).addRoleOption((o) => o.setName("rang").setDescription(t("Le rang (vide = celui d'en dessous)", "The rank (empty = the one below)"))).addStringOption((o) => o.setName("raison").setDescription(t("Raison", "Reason")).setMaxLength(300)))
+        .addSubcommand((s) => s.setName("virer").setDescription(t("Retirer un membre du staff (tous les rôles staff)", "Remove a member from the staff")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)).addStringOption((o) => o.setName("raison").setDescription(t("Raison (gardée dans l'historique)", "Reason (kept in the history)")).setMaxLength(300)).addBooleanOption((o) => o.setName("annoncer").setDescription(t("L'annoncer dans les promotions (oui par défaut)", "Announce it"))))
+        .addSubcommand((s) => s.setName("historique").setDescription(t("L'historique staff d'un membre", "A member's staff history")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)))
+        .addSubcommand((s) => s.setName("rangs").setDescription(t("Voir l'ordre des rangs", "See the rank order")))
+        .addSubcommand((s) => s.setName("rang-ajouter").setDescription(t("Ajouter un rôle aux rangs du staff (admin)", "Add a role to the staff ranks")).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle", "The role")).setRequired(true)).addIntegerOption((o) => o.setName("position").setDescription(t("Sa place (1 = le plus bas, vide = tout en haut)", "Its place (1 = lowest)")).setMinValue(1).setMaxValue(25)))
+        .addSubcommand((s) => s.setName("rang-retirer").setDescription(t("Retirer un rôle des rangs (admin)", "Remove a role from the ranks")).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle", "The role")).setRequired(true))),
       // the server's own ticket system, set up from A to Z
       D(
         P.ManageMessages,
@@ -5627,7 +5676,7 @@ const tools = (() => {
     }
     return out.filter((c) => !MM_ONLY.has(c.name));
   }
-  const NAMES = new Set(["rank", "leaderboard", "levels", "xp", "ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "clearwarns", "clear", "welcome", "rolepanel", "poll", "giveaway", "suggest", "suggestions", "8ball", "coinflip", "dice", "avatar", "userinfo", "serverinfo", "ping", "help", "logs", "security", "setup", "quiz", "autoquiz", "lock", "unlock", "ticketpanel", "apps", "vouch", "vouchadmin", "vocadmin", "antilink", "antispam", "traduction", "reglement", "scam", "scamcheck", "tickets", "commandsonly", "antibadwords", "mmstats", "coins", "ecoadmin", "morpion", "puissance4", "emoji", "supporter", "dashboard", "pingroles", "salons", "fonds", "theme", "comptage", "compteurs", "invites", "ticket", "musique", "backup", "casino", "vouches"]);
+  const NAMES = new Set(["rank", "leaderboard", "levels", "xp", "ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "clearwarns", "clear", "welcome", "rolepanel", "poll", "giveaway", "suggest", "suggestions", "8ball", "coinflip", "dice", "avatar", "userinfo", "serverinfo", "ping", "help", "logs", "security", "setup", "quiz", "autoquiz", "lock", "unlock", "ticketpanel", "apps", "vouch", "vouchadmin", "vocadmin", "antilink", "antispam", "traduction", "reglement", "scam", "scamcheck", "tickets", "commandsonly", "antibadwords", "mmstats", "coins", "ecoadmin", "morpion", "puissance4", "emoji", "supporter", "dashboard", "pingroles", "salons", "fonds", "theme", "comptage", "compteurs", "invites", "ticket", "musique", "backup", "casino", "vouches", "recrutement", "staff"]);
 
   /* ---------- command handlers ---------- */
   const H = {};
@@ -7389,6 +7438,8 @@ const tools = (() => {
       [t("💰 Économie", "💰 Economy"), "`/coins solde` `/coins daily` `/coins payer` `/coins top` `/coins boutique` `/coins acheter`"],
       [t("🎮 Jeux", "🎮 Games"), "`/morpion` `/puissance4` `/invites`"],
       [t("⌨️ Préfixe", "⌨️ Prefix"), t(`Toutes les commandes marchent aussi avec **\`${db.cfg.prefix.char || "."}\`** : \`${db.cfg.prefix.char || "."}ban @membre raison\`, \`${db.cfg.prefix.char || "."}rank\`, \`${db.cfg.prefix.char || "."}casino slots 100\``, "Every command also works with the prefix.")],
+      [t("📋 Staff", "📋 Staff"), "`/staff liste` · staff : `/staff promouvoir` `/staff retrograder` `/staff virer` `/staff historique`"],
+      [t("📋 Recrutement (admin)", "📋 Recruitment (admin)"), "`/recrutement setup` `/recrutement conditions` `/recrutement question` `/recrutement recruteurs` `/recrutement ouvrir` `/recrutement fermer`", P.ManageGuild],
       [t("⭐ Vouches", "⭐ Vouches"), "`/vouch` `/vouches voir` `/vouches top`"],
       [t("🎰 Casino", "🎰 Casino"), "`/casino slots` `/casino pileouface` `/casino des` `/casino roulette`"],
       [t("🎵 Musique", "🎵 Music"), "`/musique jouer` `/musique pause` `/musique passer` `/musique volume` `/musique file` `/musique stop`"],
@@ -7569,7 +7620,7 @@ const tools = (() => {
   };
 
   /* ---------- translation in tickets: English -> French and French -> English, in small grey text under the message ---------- */
-  const TICKET_TOPICS = ["mm-ticket:", "ct-ticket:", "ix-ticket:", "app-ticket:", "tk-ticket:"];
+  const TICKET_TOPICS = ["mm-ticket:", "ct-ticket:", "ix-ticket:", "app-ticket:", "tk-ticket:", "rc-ticket:"];
   const isTicket = (channel) => TICKET_TOPICS.some((p) => String(channel?.topic || "").startsWith(p));
   /* Google's free endpoint: detects the language and translates. Returns { lang, text } or null. */
   let translateWarnAt = 0;
@@ -11426,6 +11477,467 @@ const tools = (() => {
     }
   };
 
+  /* ---------- /recrutement and /staff: staff applications from A to Z, and a promotions channel ---------- */
+  const RC = () => db.cfg.recruit;
+  const RD = () => db.recruit;
+  const rcPos = (id) => RC().positions.find((p) => p.id === id) || null;
+  const rcSlug = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "poste";
+  const rcPlain = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7e]/g, "").trim();
+  const rcIsRecruiter = (member) => Boolean(member?.permissions?.has?.(P.ManageGuild) || RC().recruiters.some((r) => member?.roles?.cache?.has?.(r)));
+  const rcStaffRoles = () => [...new Set([RC().baseRoleId, ...RC().ranks, ...RC().positions.map((p) => p.roleId)].filter(Boolean))];
+  /* the panel people use to apply */
+  function rcPanelBody() {
+    const cfg = RC();
+    const open = cfg.open && cfg.positions.some((p) => p.open);
+    const cond = [cfg.minAccountDays && t(`compte de plus de **${cfg.minAccountDays} jours**`, `account older than ${cfg.minAccountDays} days`), cfg.minServerDays && t(`sur le serveur depuis **${cfg.minServerDays} jours**`, `on the server for ${cfg.minServerDays} days`), cfg.minLevel && t(`niveau **${cfg.minLevel}** minimum`, `level ${cfg.minLevel} at least`), cfg.maxWarns >= 0 && t(`**${cfg.maxWarns}** avertissement(s) maximum`, `${cfg.maxWarns} warning(s) at most`)].filter(Boolean);
+    const e = embed(open ? 0x57f287 : 0xed4245)
+      .setTitle(cfg.panel.title || t("📋  Recrutement staff", "📋  Staff recruitment"))
+      .setDescription(`${cfg.panel.description || t("Tu veux faire partie de l'équipe ? Choisis un poste ci-dessous et réponds aux questions. Le staff lit chaque candidature et te répond en privé.", "Want to join the team? Pick a position below and answer the questions.")}\n\n${open ? t("🟢 **Les candidatures sont ouvertes**", "🟢 **Applications are open**") : t("🔴 **Les candidatures sont fermées** pour le moment", "🔴 **Applications are closed** for now")}`)
+      .addFields(...cfg.positions.slice(0, 20).map((p) => ({ name: `${p.emoji} ${p.name} ${p.open && cfg.open ? "🟢" : "🔒"}`, value: p.description || "​", inline: true })));
+    if (cond.length) e.addFields({ name: t("📌 Conditions", "📌 Requirements"), value: cond.map((c) => `• ${c}`).join("\n") });
+    if (/^https?:\/\//.test(cfg.panel.image || "")) e.setImage(cfg.panel.image);
+    const opts = cfg.positions.filter((p) => p.open).slice(0, 25);
+    const components = open && opts.length ? [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId("rc:pick").setPlaceholder(t("📋 Choisis le poste", "📋 Pick the position")).addOptions(opts.map((p) => ({ label: p.name.slice(0, 100), value: p.id, description: (p.description || "").slice(0, 100) || undefined, emoji: p.emoji || undefined }))))] : [];
+    return { embeds: [e], components, allowedMentions: { parse: [] } };
+  }
+  async function rcRefreshPanels() {
+    for (const p of [...RC().panels]) {
+      const ch = await Promise.resolve(client?.channels?.fetch?.(p.channelId)).catch(() => null);
+      const m = ch ? await Promise.resolve(ch.messages?.fetch?.(p.msgId)).catch(() => null) : null;
+      if (!m) {
+        if (ch) RC().panels = RC().panels.filter((x) => x !== p);
+        continue;
+      }
+      await m.edit(rcPanelBody()).catch(() => {});
+    }
+    save();
+  }
+  /* can this member apply? ("" = yes) */
+  function rcCheck(member, pos) {
+    const cfg = RC();
+    const id = member.id || member.user?.id;
+    if (!cfg.open || !pos?.open) return t("Les candidatures pour ce poste sont fermées.", "Applications for this position are closed.");
+    if (RD().blacklist[id]) return t("Tu ne peux pas postuler.", "You cannot apply.");
+    if (pos.roleId && member.roles?.cache?.has?.(pos.roleId)) return t(`Tu es déjà **${pos.name}**.`, `You are already ${pos.name}.`);
+    const pending = Object.values(RD().apps).find((a) => a.user === id && (a.status === "pending" || a.status === "interview"));
+    if (pending) return t(`Ta candidature **#${pending.n}** est déjà en cours d'examen. Patiente un peu 🙏`, `Your application #${pending.n} is being reviewed.`);
+    const last = RD().last[id];
+    if (last && cfg.cooldownDays && Date.now() - last < cfg.cooldownDays * 86_400_000) return t(`Tu pourras repostuler <t:${Math.floor((last + cfg.cooldownDays * 86_400_000) / 1000)}:R>.`, `You can apply again later.`);
+    const created = member.user?.createdTimestamp;
+    if (cfg.minAccountDays && created && Date.now() - created < cfg.minAccountDays * 86_400_000) return t(`Ton compte doit avoir au moins **${cfg.minAccountDays} jours**.`, `Your account must be ${cfg.minAccountDays} days old.`);
+    if (cfg.minServerDays && member.joinedTimestamp && Date.now() - member.joinedTimestamp < cfg.minServerDays * 86_400_000) return t(`Tu dois être sur le serveur depuis au moins **${cfg.minServerDays} jours**.`, `You must be on the server for ${cfg.minServerDays} days.`);
+    if (cfg.minLevel && levelOf(db.xp[id] || 0).level < cfg.minLevel) return t(`Il faut être au moins **niveau ${cfg.minLevel}** (tu es niveau ${levelOf(db.xp[id] || 0).level}). Parle un peu plus sur le serveur !`, `You need level ${cfg.minLevel}.`);
+    if (cfg.maxWarns >= 0 && (db.warns[id]?.length || 0) > cfg.maxWarns) return t(`Tu as trop d'avertissements (${db.warns[id].length}) pour postuler.`, "Too many warnings to apply.");
+    return "";
+  }
+  async function rcOpen(i, posId) {
+    const pos = rcPos(posId);
+    const why = rcCheck(i.member, pos);
+    if (why) return reply(i, no(why));
+    const modal = new ModalBuilder().setCustomId(`rc:m:${pos.id}`).setTitle(`${pos.emoji} ${t("Candidature", "Application")} ${pos.name}`.slice(0, 45));
+    pos.questions.slice(0, 5).forEach((q, k) => modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(`q${k}`).setLabel(String(q.label).slice(0, 45)).setStyle(q.long ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(q.required !== false).setMaxLength(q.long ? 1000 : 200))));
+    if (!pos.questions.length) modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("q0").setLabel(t("Pourquoi toi ?", "Why you?")).setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000)));
+    return i.showModal(modal);
+  }
+  /* the card the recruiters see */
+  function rcCard(app, guild) {
+    const pos = rcPos(app.pos) || { name: app.posName || "?", emoji: "📋", questions: [] };
+    const col = { pending: 0xf1c40f, interview: 0x5865f2, accepted: 0x57f287, refused: 0xed4245 }[app.status];
+    const state = { pending: t("⏳ En attente", "⏳ Pending"), interview: t("💬 En entretien", "💬 Interview"), accepted: t(`✅ Acceptée par <@${app.by}>`, `✅ Accepted by <@${app.by}>`), refused: t(`❌ Refusée par <@${app.by}>`, `❌ Refused by <@${app.by}>`) }[app.status];
+    const m = guild?.members?.cache?.get?.(app.user);
+    const info = app.info || {};
+    const e = embed(col)
+      .setTitle(`${pos.emoji} ${t("Candidature", "Application")} #${app.n} · ${pos.name}`)
+      .setDescription(`<@${app.user}> · ${state}${app.reason ? `\n> ${app.reason}` : ""}`)
+      .addFields(
+        ...app.answers.map((a, k) => ({ name: String(pos.questions[k]?.label || app.labels?.[k] || `Question ${k + 1}`).slice(0, 256), value: String(a || "—").slice(0, 1024) })),
+        { name: t("👤 Profil", "👤 Profile"), value: t(`Compte : <t:${Math.floor((info.created || 0) / 1000)}:R>\nArrivé : ${info.joined ? `<t:${Math.floor(info.joined / 1000)}:R>` : "?"}\nNiveau **${info.level ?? 0}** · ⚠️ ${info.warns ?? 0} warn(s)\n📨 ${info.invites ?? 0} invitation(s) · ⭐ ${info.vouches ?? 0} vouch(es)`, "Profile"), inline: true },
+        { name: t("🗳️ Avis du staff", "🗳️ Staff votes"), value: `👍 **${app.up.length}** · 👎 **${app.down.length}**${app.up.length + app.down.length ? `\n-# ${[...app.up.map((u) => `👍<@${u}>`), ...app.down.map((u) => `👎<@${u}>`)].join(" ").slice(0, 900)}` : ""}`, inline: true }
+      )
+      .setThumbnail(m?.user?.displayAvatarURL?.() || info.avatar || null)
+      .setFooter({ text: t(`Envoyée le ${new Date(app.at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}`, `Sent ${new Date(app.at).toISOString()}`) });
+    const done = app.status === "accepted" || app.status === "refused";
+    const rows = done
+      ? []
+      : [
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`rc:ok:${app.n}`).setLabel(t("Accepter", "Accept")).setEmoji("✅").setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId(`rc:no:${app.n}`).setLabel(t("Refuser", "Refuse")).setEmoji("❌").setStyle(ButtonStyle.Danger),
+            new ButtonBuilder().setCustomId(`rc:int:${app.n}`).setLabel(t("Entretien", "Interview")).setEmoji("💬").setStyle(ButtonStyle.Primary).setDisabled(app.status === "interview"),
+            new ButtonBuilder().setCustomId(`rc:up:${app.n}`).setEmoji("👍").setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(`rc:down:${app.n}`).setEmoji("👎").setStyle(ButtonStyle.Secondary)
+          ),
+        ];
+    return { embeds: [e], components: rows, allowedMentions: { parse: [] } };
+  }
+  async function rcRefreshCard(app, guild) {
+    for (const [chId, msgId] of [[RC().reviewChannelId, app.msgId], [app.channelId, app.intMsgId]]) {
+      if (!chId || !msgId) continue;
+      const ch = await Promise.resolve(guild.channels.fetch(chId)).catch(() => null);
+      const m = ch ? await Promise.resolve(ch.messages?.fetch?.(msgId)).catch(() => null) : null;
+      await m?.edit?.(rcCard(app, guild)).catch(() => {});
+    }
+  }
+  async function rcSubmit(i, posId) {
+    const pos = rcPos(posId);
+    const why = rcCheck(i.member, pos);
+    if (why) return reply(i, no(why));
+    const review = RC().reviewChannelId && (await Promise.resolve(i.guild.channels.fetch(RC().reviewChannelId)).catch(() => null));
+    if (!review?.send) return reply(i, no(t("Le recrutement n'est pas encore installé (le staff doit faire `/recrutement setup`).", "Recruitment is not set up.")));
+    await i.deferReply({ flags: ephemeral });
+    const answers = (pos.questions.length ? pos.questions.slice(0, 5) : [0]).map((_, k) => String(i.fields.getTextInputValue(`q${k}`) || "").trim());
+    RD().n = (RD().n || 0) + 1;
+    const id = i.user.id;
+    const app = {
+      n: RD().n,
+      user: id,
+      pos: pos.id,
+      posName: pos.name,
+      labels: pos.questions.map((q) => q.label),
+      answers,
+      at: Date.now(),
+      status: "pending",
+      up: [],
+      down: [],
+      by: "",
+      reason: "",
+      msgId: "",
+      channelId: "",
+      intMsgId: "",
+      info: { created: i.user.createdTimestamp || 0, joined: i.member?.joinedTimestamp || 0, level: levelOf(db.xp[id] || 0).level, warns: db.warns[id]?.length || 0, invites: invReal(db.invites[id]), vouches: vouchStats(id).count, avatar: i.user.displayAvatarURL?.() || "" },
+    };
+    RD().apps[app.n] = app;
+    RD().last[id] = Date.now();
+    const ping = RC().recruiters.filter((r) => i.guild.roles.cache.get(r));
+    const msg = await review.send({ content: ping.length ? ping.map((r) => `<@&${r}>`).join(" ") : undefined, ...rcCard(app, i.guild), allowedMentions: { roles: ping } }).catch(() => null);
+    app.msgId = msg?.id || "";
+    save(true);
+    log(i.guild, `📋 **Candidature #${app.n}** (${pos.name}) de ${i.user}`, 0xf1c40f);
+    i.user.send?.({ embeds: [embed(0xf1c40f).setTitle(t(`📋 Candidature #${app.n} envoyée`, `📋 Application #${app.n} sent`)).setDescription(t(`Ta candidature pour **${pos.emoji} ${pos.name}** sur **${i.guild.name}** a bien été reçue. Le staff va la lire et tu recevras la réponse ici. Bonne chance ! 🍀`, `Your application for ${pos.name} was received.`))] }).catch(() => {});
+    return i.editReply(ok(t(`Candidature **#${app.n}** pour **${pos.emoji} ${pos.name}** envoyée ! Tu recevras la réponse en message privé (laisse tes MP ouverts).`, `Application #${app.n} sent!`)));
+  }
+  /* the promotions channel */
+  async function rcAnnounce(guild, kind, member, roleId, by, reason) {
+    const ch = RC().promoChannelId && (await Promise.resolve(guild.channels.fetch(RC().promoChannelId)).catch(() => null));
+    if (!ch?.send) return;
+    const role = roleId && guild.roles.cache.get(roleId);
+    const rank = role?.name || "Staff";
+    const look = { join: ["#0b5e3a", "#57f287", t("🎉  Nouveau membre du staff", "🎉  New staff member"), t(`Bienvenue dans l'équipe ${member} ! Tu es maintenant **${rank}** 💜`, `Welcome to the team ${member}! You are now **${rank}**`)], up: ["#5a3a05", "#f1c40f", t("⬆️  Promotion", "⬆️  Promotion"), t(`Félicitations ${member} ! Tu passes **${rank}** 🎉`, `Congrats ${member}! You are now **${rank}**`)], down: ["#4a1d1d", "#e67e22", t("⬇️  Rétrogradation", "⬇️  Demotion"), t(`${member} passe **${rank}**.`, `${member} is now **${rank}**.`)], out: ["#3a0b0b", "#ed4245", t("🚪  Départ du staff", "🚪  Left the staff"), t(`${member} ne fait plus partie du staff.`, `${member} left the staff.`)] }[kind];
+    const title = { join: "NOUVEAU STAFF", up: "PROMOTION", down: "RETROGRADATION", out: "DEPART DU STAFF" }[kind];
+    let file = null;
+    try {
+      file = new AttachmentBuilder(gfx.banner(title, rcPlain(kind === "out" ? member.user?.username || member.displayName : rank).toUpperCase().slice(0, 24) || "STAFF", look[0], look[1]), { name: "staff.png" });
+    } catch {
+      /* no picture: the message alone */
+    }
+    const e = embed(parseInt(look[1].slice(1), 16)).setTitle(look[2]).setDescription(`${look[3]}${reason ? `\n> ${reason}` : ""}`).setThumbnail(member.user?.displayAvatarURL?.() || null).setFooter({ text: t(`Par ${by?.username || by?.user?.username || "le staff"}`, `By ${by?.username || "staff"}`) }).setTimestamp(new Date());
+    if (file) e.setImage("attachment://staff.png");
+    await ch.send({ content: kind === "out" ? undefined : `${member}`, embeds: [e], files: file ? [file] : [], allowedMentions: { users: kind === "out" ? [] : [member.id] } }).catch(() => {});
+  }
+  const rcHistory = (userId, entry) => (RD().history[userId] ||= []).push({ ...entry, at: Date.now() });
+  async function rcDecide(i, app, accepted, reason) {
+    const guild = i.guild;
+    const pos = rcPos(app.pos);
+    app.status = accepted ? "accepted" : "refused";
+    app.by = i.user.id;
+    app.reason = String(reason || "").slice(0, 500);
+    const member = await Promise.resolve(guild.members.fetch(app.user)).catch(() => null);
+    let note = "";
+    if (accepted && member) {
+      const give = [pos?.roleId, RC().baseRoleId].filter((r) => r && guild.roles.cache.get(r));
+      if (give.length && !(await Promise.resolve(member.roles.add(give, `recrutement #${app.n}`)).then(() => true).catch(() => false))) note = t(" ⚠️ Je n'ai pas pu donner le rôle (mon rôle doit être au-dessus).", " ⚠️ I could not give the role.");
+      rcHistory(app.user, { type: "join", role: pos?.roleId || "", by: i.user.id, reason: app.reason });
+      await rcAnnounce(guild, "join", member, pos?.roleId || RC().baseRoleId, i.user, "");
+    }
+    save(true);
+    await rcRefreshCard(app, guild);
+    const dm = accepted ? t(`🎉 **Félicitations !** Ta candidature **#${app.n}** pour **${pos?.emoji || ""} ${app.posName}** sur **${guild.name}** est **acceptée** ! Bienvenue dans le staff 💜${app.reason ? `\n> ${app.reason}` : ""}`, `🎉 Your application #${app.n} was accepted!`) : t(`Ta candidature **#${app.n}** pour **${app.posName}** sur **${guild.name}** n'a pas été retenue cette fois.${app.reason ? `\n> **Raison :** ${app.reason}` : ""}${RC().cooldownDays ? `\nTu pourras repostuler dans ${RC().cooldownDays} jours. Ne lâche rien 💪` : ""}`, `Your application #${app.n} was not accepted.`);
+    member?.user?.send?.(dm).catch(() => {});
+    log(guild, `📋 Candidature #${app.n} ${accepted ? "acceptée" : "refusée"} par ${i.user}${app.reason ? ` · ${app.reason}` : ""}`, accepted ? 0x57f287 : 0xed4245);
+    return note;
+  }
+  async function rcButton(i, kind, arg) {
+    if (kind === "pick") return rcOpen(i, i.values?.[0] || "");
+    if (kind === "m") return rcSubmit(i, arg);
+    const app = RD().apps[arg];
+    if (kind === "close") {
+      if (!rcIsRecruiter(i.member)) return reply(i, no(t("Réservé aux recruteurs.", "Recruiters only.")));
+      await i.reply({ content: t("🔒 Fermeture de l'entretien…", "🔒 Closing…") }).catch(() => {});
+      return closeTicketChannel(i.channel, i.user, "entretien terminé");
+    }
+    if (!app) return reply(i, no(t("Candidature introuvable.", "Application not found.")));
+    if (!rcIsRecruiter(i.member)) return reply(i, no(t("Seuls les recruteurs peuvent faire ça.", "Recruiters only.")));
+    if (app.status === "accepted" || app.status === "refused") return reply(i, no(t("Cette candidature est déjà traitée.", "Already decided.")));
+    if (kind === "up" || kind === "down") {
+      const me = i.user.id;
+      const same = app[kind].includes(me);
+      app.up = app.up.filter((u) => u !== me);
+      app.down = app.down.filter((u) => u !== me);
+      if (!same) app[kind].push(me);
+      save();
+      await i.update(rcCard(app, i.guild)).catch(() => {});
+      if (app.channelId && app.intMsgId) rcRefreshCard(app, i.guild).catch(() => {});
+      return;
+    }
+    if (kind === "ok") {
+      await i.deferReply({ flags: ephemeral });
+      const note = await rcDecide(i, app, true, "");
+      return i.editReply(ok(t(`Candidature #${app.n} acceptée : <@${app.user}> rejoint le staff.${note}`, `Accepted.${note}`)));
+    }
+    if (kind === "no") {
+      const modal = new ModalBuilder().setCustomId(`rc:nr:${app.n}`).setTitle(t(`Refuser la candidature #${app.n}`, `Refuse #${app.n}`));
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("reason").setLabel(t("Raison (envoyée au candidat)", "Reason (sent to the candidate)")).setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500)));
+      return i.showModal(modal);
+    }
+    if (kind === "nr") {
+      await i.deferReply({ flags: ephemeral });
+      await rcDecide(i, app, false, i.fields.getTextInputValue("reason"));
+      return i.editReply(ok(t(`Candidature #${app.n} refusée.`, "Refused.")));
+    }
+    if (kind === "int") {
+      await i.deferReply({ flags: ephemeral });
+      const guild = i.guild;
+      const me = client?.user?.id;
+      const allow = [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AttachFiles, P.EmbedLinks];
+      const parent = RC().categoryId && guild.channels.cache.get(RC().categoryId) ? RC().categoryId : undefined;
+      const ch = await Promise.resolve(guild.channels.create({ name: `entretien-${app.n}`, type: ChannelType.GuildText, parent, topic: `rc-ticket:${app.user}:${app.n} · entretien`, permissionOverwrites: [{ id: guild.id, deny: [P.ViewChannel] }, { id: app.user, allow }, { id: i.user.id, allow }, ...RC().recruiters.filter((r) => guild.roles.cache.get(r)).map((r) => ({ id: r, allow })), ...(me ? [{ id: me, allow: [...allow, P.ManageChannels] }] : [])], reason: `entretien #${app.n}` })).catch(() => null);
+      if (!ch) return i.editReply(no(t("Je n'ai pas pu créer le salon d'entretien (il me faut « Gérer les salons »).", "I could not make the interview channel.")));
+      app.status = "interview";
+      app.channelId = ch.id;
+      const m = await ch.send({ content: t(`<@${app.user}> 👋 Bienvenue dans ton **entretien** pour le poste **${app.posName}** ! ${i.user} va te poser quelques questions.`, `Interview for ${app.posName}.`), ...rcCard(app, guild), allowedMentions: { users: [app.user] } }).catch(() => null);
+      app.intMsgId = m?.id || "";
+      await ch.send({ components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`rc:close:${app.n}`).setLabel(t("Fermer l'entretien", "Close the interview")).setEmoji("🔒").setStyle(ButtonStyle.Secondary))] }).catch(() => {});
+      save(true);
+      await rcRefreshCard(app, guild);
+      return i.editReply(ok(t(`Entretien ouvert : ${ch}`, `Interview opened: ${ch}`)));
+    }
+  }
+  async function rcAutocomplete(i) {
+    const q = String(i.options.getFocused?.() || "").toLowerCase();
+    return i.respond(RC().positions.filter((p) => !q || p.name.toLowerCase().includes(q) || p.id.includes(q)).slice(0, 25).map((p) => ({ name: `${p.emoji} ${p.name}`.slice(0, 100), value: p.id }))).catch(() => {});
+  }
+  H.recrutement = async (i) => {
+    if (need_perm(i, P.ManageGuild)) return;
+    const sub = i.options.getSubcommand();
+    const cfg = RC();
+    const s = (k) => i.options.getString(k);
+    if (sub === "setup") {
+      await i.deferReply({ flags: ephemeral });
+      const guild = i.guild;
+      const made = [];
+      const mkRole = async (name, color) => {
+        const r = await Promise.resolve(guild.roles.create({ name, colors: { primaryColor: color }, reason: "recrutement" })).catch(() => null);
+        if (r) made.push(`${r}`);
+        return r?.id || "";
+      };
+      if (!cfg.baseRoleId || !guild.roles.cache.get(cfg.baseRoleId)) cfg.baseRoleId = await mkRole("🛡️ Staff", 0x8f63ff);
+      const colors = [0x3498db, 0xe67e22, 0xe91e63, 0x1abc9c, 0x9b59b6];
+      for (const [k, p] of cfg.positions.entries()) if (!p.roleId || !guild.roles.cache.get(p.roleId)) p.roleId = await mkRole(`${p.emoji} ${p.name}`, colors[k % colors.length]);
+      if (!cfg.ranks.length) cfg.ranks = cfg.positions.map((p) => p.roleId).filter(Boolean);
+      const me = guild.members?.me?.id;
+      const staffOnly = [{ id: guild.id, deny: [P.ViewChannel] }, ...(cfg.baseRoleId ? [{ id: cfg.baseRoleId, allow: [P.ViewChannel, P.SendMessages, P.ReadMessageHistory] }] : []), ...(me ? [{ id: me, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.ManageChannels] }] : [])];
+      const readOnly = [{ id: guild.id, allow: [P.ViewChannel, P.ReadMessageHistory], deny: [P.SendMessages] }, ...(me ? [{ id: me, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks] }] : [])];
+      let cat = cfg.categoryId && guild.channels.cache.get(cfg.categoryId);
+      if (!cat) cat = await Promise.resolve(guild.channels.create({ name: t("📋 RECRUTEMENT", "📋 RECRUITMENT"), type: ChannelType.GuildCategory, reason: "recrutement" })).catch(() => null);
+      if (!cat) return i.editReply(no(t("Je n'ai pas pu créer la catégorie (il me faut « Gérer les salons » et « Gérer les rôles »).", "I could not make the category.")));
+      cfg.categoryId = cat.id;
+      const mk = async (key, name, ow) => {
+        if (cfg[key] && guild.channels.cache.get(cfg[key])) return guild.channels.cache.get(cfg[key]);
+        const ch = await Promise.resolve(guild.channels.create({ name, type: ChannelType.GuildText, parent: cat.id, permissionOverwrites: ow, reason: "recrutement" })).catch(() => null);
+        if (ch) {
+          cfg[key] = ch.id;
+          made.push(`${ch}`);
+        }
+        return ch;
+      };
+      const panelCh = await mk("panelChannelId", t("📋・recrutement", "📋・recruitment"), readOnly);
+      await mk("reviewChannelId", t("📥・candidatures", "📥・applications"), staffOnly);
+      await mk("promoChannelId", t("🎉・promotions", "🎉・promotions"), readOnly);
+      save(true);
+      let posted = false;
+      if (panelCh?.send) {
+        const m = await panelCh.send(rcPanelBody()).catch(() => null);
+        if (m) {
+          cfg.panels = [...cfg.panels, { channelId: panelCh.id, msgId: m.id }].slice(-5);
+          posted = true;
+          save(true);
+        }
+      }
+      return i.editReply({ content: ok(t(`Recrutement installé !\n• Créés : ${made.join(" ") || "rien de nouveau"}\n• ${posted ? `Panel posté dans ${panelCh}` : "Panel non posté"}\n• Candidatures (privé, staff) : <#${cfg.reviewChannelId}> · Promotions : <#${cfg.promoChannelId}>\n\nÀ régler ensuite : \`/recrutement recruteurs\` (qui juge les candidatures), \`/recrutement conditions\`, \`/recrutement question\`, et l'ordre des rangs avec \`/staff rang-ajouter\`.`, "Recruitment set up!")), allowedMentions: { parse: [] } });
+    }
+    if (sub === "panel") {
+      const ch = i.options.getChannel("salon") || i.channel;
+      for (const [opt, key] of [["titre", "title"], ["texte", "description"], ["image", "image"]]) {
+        const v = s(opt);
+        if (v !== null) cfg.panel[key] = v === "-" ? "" : v.replace(/\\n/g, "\n").slice(0, key === "description" ? 3000 : 500);
+      }
+      const m = await Promise.resolve(ch?.send?.(rcPanelBody())).catch(() => null);
+      if (m) cfg.panels = [...cfg.panels, { channelId: ch.id, msgId: m.id }].slice(-5);
+      save(true);
+      await rcRefreshPanels();
+      return reply(i, m ? ok(t(`Panel posté dans ${ch}.`, `Panel posted in ${ch}.`)) : no(t("Je n'ai pas pu poster ici.", "I could not post here.")));
+    }
+    if (sub === "ouvrir" || sub === "fermer") {
+      const p = s("poste") ? rcPos(s("poste")) : null;
+      if (s("poste") && !p) return reply(i, no(t("Poste introuvable.", "Position not found.")));
+      if (p) p.open = sub === "ouvrir";
+      else cfg.open = sub === "ouvrir";
+      save(true);
+      await rcRefreshPanels();
+      return reply(i, ok(sub === "ouvrir" ? t(`🟢 Candidatures ouvertes${p ? ` pour **${p.name}**` : ""}.`, "Open.") : t(`🔴 Candidatures fermées${p ? ` pour **${p.name}**` : ""}.`, "Closed.")));
+    }
+    if (sub === "poste-ajouter") {
+      if (cfg.positions.length >= 20) return reply(i, no(t("20 postes au maximum.", "20 positions at most.")));
+      const name = s("nom").slice(0, 60);
+      let id = rcSlug(name);
+      for (let n = 2; rcPos(id); n++) id = `${rcSlug(name)}-${n}`;
+      const role = i.options.getRole("role");
+      cfg.positions.push({ id, name, emoji: s("emoji") || "📋", description: (s("description") || "").slice(0, 100), roleId: role?.id || "", open: true, questions: rcCommon() });
+      save(true);
+      await rcRefreshPanels();
+      return reply(i, ok(t(`Poste **${name}** ajouté avec 4 questions de base. Ajoute-en avec \`/recrutement question\`.${role ? "" : " Donne-lui un rôle avec `/recrutement poste-modifier`."}`, `Position ${name} added.`)));
+    }
+    const pos = rcPos(s("poste"));
+    if (["poste-modifier", "poste-supprimer", "question"].includes(sub) && !pos) return reply(i, no(t("Poste introuvable : choisis-le dans la liste.", "Position not found.")));
+    if (sub === "poste-modifier") {
+      if (s("nom") !== null) pos.name = s("nom").slice(0, 60);
+      if (s("emoji") !== null) pos.emoji = s("emoji").slice(0, 40) || "📋";
+      if (s("description") !== null) pos.description = s("description").slice(0, 100);
+      const role = i.options.getRole("role");
+      if (role) pos.roleId = role.id;
+      save(true);
+      await rcRefreshPanels();
+      return reply(i, ok(t(`Poste **${pos.emoji} ${pos.name}** modifié${pos.roleId ? ` · rôle <@&${pos.roleId}>` : ""}.`, "Changed.")));
+    }
+    if (sub === "poste-supprimer") {
+      cfg.positions = cfg.positions.filter((p) => p !== pos);
+      save(true);
+      await rcRefreshPanels();
+      return reply(i, ok(t(`Poste **${pos.name}** supprimé.`, "Deleted.")));
+    }
+    if (sub === "question") {
+      const action = s("action");
+      if (action === "vider") pos.questions = [];
+      else if (action === "retirer") {
+        const n = i.options.getInteger("numero");
+        if (!n || n > pos.questions.length) return reply(i, no(t("Numéro invalide.", "Invalid number.")));
+        pos.questions.splice(n - 1, 1);
+      } else if (action === "base") pos.questions = rcCommon();
+      else {
+        if (pos.questions.length >= 5) return reply(i, no(t("5 questions au maximum (limite de Discord). Retires-en une d'abord.", "5 questions at most.")));
+        if (!s("texte")) return reply(i, no(t("Écris la question dans `texte`.", "Write the question in `texte`.")));
+        pos.questions.push({ label: s("texte").slice(0, 45), long: Boolean(i.options.getBoolean("longue")), required: i.options.getBoolean("obligatoire") !== false });
+      }
+      save(true);
+      return reply(i, ok(t(`Questions de **${pos.name}** :\n${pos.questions.map((q, k) => `**${k + 1}.** ${q.label}${q.long ? " *(longue)*" : ""}${q.required === false ? " *(facultative)*" : ""}`).join("\n") || "*aucune*"}`, "Questions saved.")));
+    }
+    if (sub === "conditions") {
+      for (const [opt, key] of [["age_compte", "minAccountDays"], ["jours_serveur", "minServerDays"], ["niveau", "minLevel"], ["warns_max", "maxWarns"], ["delai_jours", "cooldownDays"]]) {
+        const v = i.options.getInteger(opt);
+        if (v !== null) cfg[key] = v;
+      }
+      save(true);
+      await rcRefreshPanels();
+      return reply(i, ok(t(`Conditions : compte ≥ **${cfg.minAccountDays} j** · serveur ≥ **${cfg.minServerDays} j** · niveau ≥ **${cfg.minLevel}** · warns ≤ **${cfg.maxWarns < 0 ? "∞" : cfg.maxWarns}** · nouvelle candidature après **${cfg.cooldownDays} j**.`, "Requirements saved.")));
+    }
+    if (sub === "recruteurs") {
+      const role = i.options.getRole("role");
+      cfg.recruiters = cfg.recruiters.includes(role.id) ? cfg.recruiters.filter((r) => r !== role.id) : [...cfg.recruiters, role.id];
+      save(true);
+      return reply(i, ok(t(`Recruteurs (voient et jugent les candidatures) : ${cfg.recruiters.map((r) => `<@&${r}>`).join(" ") || "*seulement les admins*"}`, "Recruiters saved.")));
+    }
+    if (sub === "candidatures") {
+      const list = Object.values(RD().apps).filter((a) => a.status === "pending" || a.status === "interview").slice(-20);
+      return i.reply({ flags: ephemeral, allowedMentions: { parse: [] }, embeds: [embed(0xf1c40f).setTitle(t("📥  Candidatures en cours", "📥  Open applications")).setDescription(list.map((a) => `**#${a.n}** <@${a.user}> · ${a.posName} · ${a.status === "interview" ? `💬 <#${a.channelId}>` : "⏳"} · 👍${a.up.length} 👎${a.down.length}`).join("\n") || t("*Aucune.*", "*None.*"))] });
+    }
+    if (sub === "blacklist") {
+      const user = i.options.getUser("membre");
+      if (RD().blacklist[user.id]) delete RD().blacklist[user.id];
+      else RD().blacklist[user.id] = { by: i.user.id, at: Date.now() };
+      save(true);
+      return reply(i, ok(RD().blacklist[user.id] ? t(`<@${user.id}> ne peut plus postuler.`, "Blacklisted.") : t(`<@${user.id}> peut de nouveau postuler.`, "Removed from the blacklist.")));
+    }
+  };
+  /* the staff ladder */
+  H.staff = async (i) => {
+    const sub = i.options.getSubcommand();
+    const cfg = RC();
+    const guild = i.guild;
+    if (sub === "liste") {
+      const lines = [];
+      for (const r of [...cfg.ranks].reverse()) {
+        const role = guild.roles.cache.get(r);
+        if (!role) continue;
+        const who = [...(role.members?.values?.() || [])].map((m) => `${m}`);
+        lines.push(`**${role.name}** (${who.length})\n${who.join(" ") || "—"}`);
+      }
+      return i.reply({ embeds: [embed(0x8f63ff).setTitle(t("🛡️  L'équipe du staff", "🛡️  The staff team")).setDescription(lines.join("\n\n") || t("*Aucun rang : `/staff rang-ajouter`.*", "*No rank yet.*"))], allowedMentions: { parse: [] } });
+    }
+    if (!rcIsRecruiter(i.member) && need_perm(i, P.ManageRoles)) return;
+    if (sub === "rang-ajouter" || sub === "rang-retirer") {
+      if (need_perm(i, P.ManageGuild)) return;
+      const role = i.options.getRole("role");
+      cfg.ranks = cfg.ranks.filter((r) => r !== role.id);
+      if (sub === "rang-ajouter") {
+        const at = i.options.getInteger("position");
+        if (at && at <= cfg.ranks.length) cfg.ranks.splice(at - 1, 0, role.id);
+        else cfg.ranks.push(role.id);
+      }
+      save(true);
+      return reply(i, ok(t(`Ordre des rangs (du plus bas au plus haut) :\n${cfg.ranks.map((r, k) => `**${k + 1}.** <@&${r}>`).join("\n") || "*aucun*"}`, "Ranks saved.")));
+    }
+    if (sub === "rangs") return reply(i, ok(t(`Rangs du plus bas au plus haut :\n${cfg.ranks.map((r, k) => `**${k + 1}.** <@&${r}>`).join("\n") || "*aucun : `/staff rang-ajouter`*"}`, "Ranks.")));
+    const user = i.options.getUser("membre");
+    const member = await Promise.resolve(guild.members.fetch(user.id)).catch(() => null);
+    if (!member) return reply(i, no(t("Ce membre n'est pas sur le serveur.", "This member is not on the server.")));
+    if (sub === "historique") {
+      const h = (RD().history[user.id] || []).slice(-15).reverse();
+      const icon = { join: "🎉", up: "⬆️", down: "⬇️", out: "🚪" };
+      return reply(i, h.length ? h.map((x) => `${icon[x.type] || "•"} <t:${Math.floor(x.at / 1000)}:d> ${x.role ? `<@&${x.role}>` : ""} · <@${x.by}>${x.reason ? ` · ${x.reason}` : ""}`).join("\n") : t("Aucun historique.", "No history."));
+    }
+    const reason = (i.options.getString("raison") || "").slice(0, 300);
+    const has = cfg.ranks.map((r, k) => [r, k]).filter(([r]) => member.roles.cache.has(r));
+    const cur = has.length ? has[has.length - 1][1] : -1;
+    const me = guild.members?.me;
+    const canGive = (rid) => {
+      const r = guild.roles.cache.get(rid);
+      return r && (!me?.roles?.highest || me.roles.highest.comparePositionTo?.(r) > 0) && (i.member.id === guild.ownerId || !i.member.roles?.highest || i.member.roles.highest.comparePositionTo?.(r) > 0);
+    };
+    if (sub === "promouvoir" || sub === "retrograder") {
+      const picked = i.options.getRole("rang");
+      let target = picked ? cfg.ranks.indexOf(picked.id) : sub === "promouvoir" ? cur + 1 : cur - 1;
+      if (picked && target < 0) return reply(i, no(t("Ce rôle n'est pas dans les rangs du staff (`/staff rang-ajouter`).", "This role is not a staff rank.")));
+      if (target < 0 || target >= cfg.ranks.length) return reply(i, no(sub === "promouvoir" ? t("Il est déjà au rang le plus haut (ou aucun rang n'est réglé).", "Already the highest rank.") : t("Il est déjà au rang le plus bas : utilise `/staff virer` pour le retirer du staff.", "Already the lowest rank.")));
+      const rid = cfg.ranks[target];
+      if (!canGive(rid)) return reply(i, no(t("Ce rang est au-dessus de ton rôle ou du mien : impossible.", "This rank is above your role or mine.")));
+      const remove = has.map(([r]) => r).filter((r) => r !== rid && canGive(r));
+      const add = [rid, cfg.baseRoleId].filter((r) => r && guild.roles.cache.get(r) && !member.roles.cache.has(r));
+      try {
+        if (remove.length) await member.roles.remove(remove, `staff: ${sub} par ${i.user.username}`);
+        if (add.length) await member.roles.add(add, `staff: ${sub} par ${i.user.username}`);
+      } catch {
+        return reply(i, no(t("Je n'ai pas pu changer ses rôles (il me faut « Gérer les rôles » et un rôle plus haut).", "I could not change the roles.")));
+      }
+      const kind = cur < 0 ? "join" : target > cur ? "up" : "down";
+      rcHistory(user.id, { type: kind, role: rid, by: i.user.id, reason });
+      save(true);
+      await rcAnnounce(guild, kind, member, rid, i.user, reason);
+      member.user?.send?.(kind === "down" ? t(`Tu passes **${guild.roles.cache.get(rid)?.name}** sur **${guild.name}**.${reason ? `\n> ${reason}` : ""}`, "Your rank changed.") : t(`🎉 Félicitations ! Tu passes **${guild.roles.cache.get(rid)?.name}** sur **${guild.name}** !${reason ? `\n> ${reason}` : ""}`, "🎉 Congrats on your promotion!")).catch(() => {});
+      log(guild, `🛡️ ${kind === "down" ? "Rétrogradation" : "Promotion"} ${member} → <@&${rid}> par ${i.user}${reason ? ` · ${reason}` : ""}`, 0x8f63ff);
+      return reply(i, ok(t(`${member} est maintenant <@&${rid}>. Annoncé dans <#${cfg.promoChannelId || i.channelId}>.`, `${member} is now <@&${rid}>.`)));
+    }
+    if (sub === "virer") {
+      const remove = rcStaffRoles().filter((r) => member.roles.cache.has(r) && canGive(r));
+      if (!remove.length) return reply(i, no(t("Il n'a aucun rôle du staff.", "No staff role.")));
+      if (!(await Promise.resolve(member.roles.remove(remove, `staff: retiré par ${i.user.username}`)).then(() => true).catch(() => false))) return reply(i, no(t("Je n'ai pas pu retirer ses rôles.", "I could not remove the roles.")));
+      rcHistory(user.id, { type: "out", role: "", by: i.user.id, reason });
+      save(true);
+      if (i.options.getBoolean("annoncer") !== false) await rcAnnounce(guild, "out", member, "", i.user, "");
+      log(guild, `🛡️ ${member} retiré du staff par ${i.user}${reason ? ` · ${reason}` : ""}`, 0xed4245);
+      return reply(i, ok(t(`${member} ne fait plus partie du staff (${remove.length} rôle(s) retiré(s)).`, "Removed from the staff.")));
+    }
+  };
+
   H.indexadmin = async (i) => {
     if (need_perm(i, P.ManageGuild)) return;
     const sub = i.options.getSubcommand();
@@ -12019,6 +12531,12 @@ const tools = (() => {
       if (i.isAutocomplete?.() && i.commandName === "ticket") return (await tkAutocomplete(i), true);
       if (i.isAutocomplete?.() && i.commandName === "backup") return (await backupAutocomplete(i), true);
       if (i.customId === "cs:enter") return (await casinoEnter(i), true);
+      if (i.isAutocomplete?.() && i.commandName === "recrutement") return (await rcAutocomplete(i), true);
+      if (typeof i.customId === "string" && i.customId.startsWith("rc:")) {
+        const [, kind, arg] = i.customId.split(":");
+        await rcButton(i, kind, arg);
+        return true;
+      }
       if (typeof i.customId === "string" && i.customId.startsWith("bk:")) {
         await backupButton(i, i.customId.slice(3));
         return true;
