@@ -12015,9 +12015,12 @@ const tools = (() => {
 
   /* ---------- /pfp: a panel that finds a profile picture and a banner by theme and colour (Wallhaven, free public API) ---------- */
   const PF = () => db.cfg.pfp;
-  // theme -> [search words, categories (general / anime / people)]
+  // theme -> [id, name, search words, categories (general / anime / people), nekos.best category for the profile pictures]
   const PF_THEMES = () => [
-    ["anime", t("🌸 Anime", "🌸 Anime"), "", "010"],
+    ["fille", t("👧 Fille anime", "👧 Anime girl"), "", "010", "waifu"],
+    ["garcon", t("👦 Garçon anime", "👦 Anime boy"), "", "010", "husbando"],
+    ["neko", t("🐱 Neko", "🐱 Neko"), "", "010", "neko"],
+    ["kitsune", t("🦊 Kitsune", "🦊 Kitsune"), "", "010", "kitsune"],
     ["dark", t("🖤 Dark", "🖤 Dark"), "dark", "110"],
     ["aesthetic", t("✨ Aesthetic", "✨ Aesthetic"), "aesthetic", "110"],
     ["gaming", t("🎮 Gaming", "🎮 Gaming"), "video games", "110"],
@@ -12044,8 +12047,25 @@ const tools = (() => {
     ["gris", t("🌫️ Gris", "🌫️ Grey"), "999999"],
   ];
   const pfCache = new Map(); // search url -> { at, list }
+  /* anime profile pictures drawn by artists (nekos.best, free, the artist is credited) */
+  async function pfNekos(cat) {
+    const key = `nekos|${cat}`;
+    let hit = pfCache.get(key);
+    if (!hit || !hit.list.length || Date.now() - hit.at > 10 * 60_000) {
+      const json = await fetch(`https://nekos.best/api/v2/${cat}?amount=20`, { headers: { "user-agent": "AzariBot/1.0 (Discord bot)" }, signal: AbortSignal.timeout(12_000) })
+        .then((x) => (x.ok ? x.json() : null))
+        .catch(() => null);
+      hit = { at: Date.now(), list: (json?.results || []).filter((r) => r?.url).map((r) => ({ img: r.url, link: r.source_url || r.artist_href || "", credit: r.artist_name ? `art : ${r.artist_name}` : "nekos.best" })) };
+      pfCache.set(key, hit);
+    }
+    return hit.list.length ? hit.list.splice(Math.floor(Math.random() * hit.list.length), 1)[0] : null;
+  }
   async function pfSearch(theme, colour, kind) {
     const th = PF_THEMES().find((x) => x[0] === theme);
+    if (kind === "pfp" && th?.[4]) {
+      const got = await pfNekos(th[4]);
+      if (got) return got;
+    }
     const co = PF_COLOURS().find((x) => x[0] === colour);
     const ratios = kind === "pfp" ? "1x1,4x5,3x4,9x16,10x16" : "21x9,32x9,48x9,16x9";
     const pageKey = Math.floor(Date.now() / 600_000); // a new set of pages every 10 minutes
@@ -12064,7 +12084,7 @@ const tools = (() => {
         const json = await fetch(url, { headers: { "user-agent": "AzariBot/1.0 (Discord bot)" }, signal: AbortSignal.timeout(12_000) })
           .then((x) => (x.ok ? x.json() : null))
           .catch(() => null);
-        const list = (json?.data || []).filter((w) => w?.path && w.purity === "sfw").map((w) => ({ img: w.path, link: w.url || w.short_url || "", res: w.resolution || "" }));
+        const list = (json?.data || []).filter((w) => w?.path && w.purity === "sfw").map((w) => ({ img: w.path, link: w.url || w.short_url || "", res: w.resolution || "", credit: "wallhaven.cc" }));
         hit = { at: Date.now(), list };
         pfCache.set(key, hit);
       }
@@ -12091,8 +12111,8 @@ const tools = (() => {
     const tName = theme === "*" ? t("tous thèmes", "any theme") : PF_THEMES().find((x) => x[0] === theme)?.[1] || theme;
     const cName = colour === "*" ? t("toutes couleurs", "any colour") : PF_COLOURS().find((x) => x[0] === colour)?.[1] || colour;
     const embeds = [];
-    if (pfp) embeds.push(embed(0xff5fa2).setTitle(t("🖼️  Photo de profil", "🖼️  Profile picture")).setURL(pfp.link || null).setImage(pfp.img).setFooter({ text: `${tName} · ${cName} · wallhaven.cc` }));
-    if (banner) embeds.push(embed(0x8f63ff).setTitle(t("🌄  Bannière", "🌄  Banner")).setURL(banner.link || null).setImage(banner.img).setFooter({ text: `${tName} · ${cName} · wallhaven.cc` }));
+    if (pfp) embeds.push(embed(0xff5fa2).setTitle(t("🖼️  Photo de profil", "🖼️  Profile picture")).setURL(pfp.link || null).setImage(pfp.img).setFooter({ text: `${tName} · ${pfp.credit === "wallhaven.cc" ? `${cName} · ` : ""}${pfp.credit}` }));
+    if (banner) embeds.push(embed(0x8f63ff).setTitle(t("🌄  Bannière", "🌄  Banner")).setURL(banner.link || null).setImage(banner.img).setFooter({ text: `${tName} · ${cName} · ${banner.credit}` }));
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`pf:more:${theme}:${colour}`).setLabel(t("D'autres", "Others")).setEmoji("🔄").setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId("pf:go").setLabel(t("Changer de style", "Change style")).setEmoji("🎨").setStyle(ButtonStyle.Secondary)
