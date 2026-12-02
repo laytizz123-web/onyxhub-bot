@@ -11578,25 +11578,32 @@ const tools = (() => {
       .setThumbnail(m?.user?.displayAvatarURL?.() || info.avatar || null)
       .setFooter({ text: t(`Envoyée le ${new Date(app.at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}`, `Sent ${new Date(app.at).toISOString()}`) });
     const done = app.status === "accepted" || app.status === "refused";
+    const close = new ButtonBuilder().setCustomId(`rc:close:${app.n}`).setLabel(t("Fermer le ticket", "Close the ticket")).setEmoji("🔒").setStyle(ButtonStyle.Secondary);
     const rows = done
-      ? []
+      ? [new ActionRowBuilder().addComponents(close)]
       : [
           new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId(`rc:ok:${app.n}`).setLabel(t("Accepter", "Accept")).setEmoji("✅").setStyle(ButtonStyle.Success),
             new ButtonBuilder().setCustomId(`rc:no:${app.n}`).setLabel(t("Refuser", "Refuse")).setEmoji("❌").setStyle(ButtonStyle.Danger),
-            new ButtonBuilder().setCustomId(`rc:int:${app.n}`).setLabel(t("Entretien", "Interview")).setEmoji("💬").setStyle(ButtonStyle.Primary).setDisabled(app.status === "interview"),
             new ButtonBuilder().setCustomId(`rc:up:${app.n}`).setEmoji("👍").setStyle(ButtonStyle.Secondary),
-            new ButtonBuilder().setCustomId(`rc:down:${app.n}`).setEmoji("👎").setStyle(ButtonStyle.Secondary)
+            new ButtonBuilder().setCustomId(`rc:down:${app.n}`).setEmoji("👎").setStyle(ButtonStyle.Secondary),
+            close
           ),
         ];
     return { embeds: [e], components: rows, allowedMentions: { parse: [] } };
   }
+  /* the line in the applications channel: who, which position, where the ticket is, where it is at */
+  function rcSummary(app) {
+    const state = { pending: t("⏳ En attente", "⏳ Pending"), interview: t("💬 En discussion", "💬 Talking"), accepted: t(`✅ Acceptée par <@${app.by}>`, "✅ Accepted"), refused: t(`❌ Refusée par <@${app.by}>`, "❌ Refused") }[app.status];
+    const col = { pending: 0xf1c40f, interview: 0x5865f2, accepted: 0x57f287, refused: 0xed4245 }[app.status];
+    return { embeds: [embed(col).setDescription(`📋 **#${app.n}** · <@${app.user}> · ${rcPos(app.pos)?.emoji || ""} **${app.posName}**\n${app.channelId ? `🎫 <#${app.channelId}> · ` : ""}${state} · 👍 ${app.up.length} · 👎 ${app.down.length}`)], components: [], allowedMentions: { parse: [] } };
+  }
   async function rcRefreshCard(app, guild) {
-    for (const [chId, msgId] of [[RC().reviewChannelId, app.msgId], [app.channelId, app.intMsgId]]) {
+    for (const [chId, msgId, body] of [[RC().reviewChannelId, app.msgId, rcSummary(app)], [app.channelId, app.intMsgId, rcCard(app, guild)]]) {
       if (!chId || !msgId) continue;
       const ch = await Promise.resolve(guild.channels.fetch(chId)).catch(() => null);
       const m = ch ? await Promise.resolve(ch.messages?.fetch?.(msgId)).catch(() => null) : null;
-      await m?.edit?.(rcCard(app, guild)).catch(() => {});
+      await m?.edit?.(body).catch(() => {});
     }
   }
   async function rcSubmit(i, posId) {
@@ -11604,7 +11611,7 @@ const tools = (() => {
     const why = rcCheck(i.member, pos);
     if (why) return reply(i, no(why));
     const review = RC().reviewChannelId && (await Promise.resolve(i.guild.channels.fetch(RC().reviewChannelId)).catch(() => null));
-    if (!review?.send) return reply(i, no(t("Le recrutement n'est pas encore installé (le staff doit faire `/recrutement setup`).", "Recruitment is not set up.")));
+    if (!review?.send && !RC().categoryId) return reply(i, no(t("Le recrutement n'est pas encore installé (le staff doit faire `/recrutement setup`).", "Recruitment is not set up.")));
     await i.deferReply({ flags: ephemeral });
     const answers = (pos.questions.length ? pos.questions.slice(0, 5) : [0]).map((_, k) => String(i.fields.getTextInputValue(`q${k}`) || "").trim());
     RD().n = (RD().n || 0) + 1;
@@ -11627,15 +11634,29 @@ const tools = (() => {
       intMsgId: "",
       info: { created: i.user.createdTimestamp || 0, joined: i.member?.joinedTimestamp || 0, level: levelOf(db.xp[id] || 0).level, warns: db.warns[id]?.length || 0, invites: invReal(db.invites[id]), vouches: vouchStats(id).count, avatar: i.user.displayAvatarURL?.() || "" },
     };
+    // the ticket: the candidate and the recruiters only
+    const guild = i.guild;
+    const me = client?.user?.id;
+    const allow = [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AttachFiles, P.EmbedLinks];
+    const ping = RC().recruiters.filter((r) => guild.roles.cache.get(r));
+    const parent = RC().categoryId && guild.channels.cache.get(RC().categoryId) ? RC().categoryId : undefined;
+    const uname = String(i.member?.displayName || i.user.username || "membre").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "membre";
+    const ticket = await Promise.resolve(guild.channels.create({ name: `candidature-${RD().n}-${uname}`, type: ChannelType.GuildText, parent, topic: `rc-ticket:${id}:${RD().n} · ${pos.name}`, permissionOverwrites: [{ id: guild.id, deny: [P.ViewChannel] }, { id, allow }, ...ping.map((r) => ({ id: r, allow })), ...(me ? [{ id: me, allow: [...allow, P.ManageChannels] }] : [])], reason: `candidature #${RD().n}` })).catch(() => null);
+    if (!ticket) {
+      RD().n--;
+      return i.editReply(no(t("Je n'ai pas pu créer ton ticket de candidature (il me faut « Gérer les salons »). Préviens le staff.", "I could not make your application ticket.")));
+    }
+    app.channelId = ticket.id;
     RD().apps[app.n] = app;
     RD().last[id] = Date.now();
-    const ping = RC().recruiters.filter((r) => i.guild.roles.cache.get(r));
-    const msg = await review.send({ content: ping.length ? ping.map((r) => `<@&${r}>`).join(" ") : undefined, ...rcCard(app, i.guild), allowedMentions: { roles: ping } }).catch(() => null);
+    const card = await ticket.send({ content: `<@${id}>${ping.length ? ` ${ping.map((r) => `<@&${r}>`).join(" ")}` : ""}\n${t(`👋 Merci pour ta candidature **${pos.emoji} ${pos.name}** ! Le staff va la lire ici et peut te poser des questions dans ce ticket.`, `Thanks for applying for ${pos.name}!`)}`, ...rcCard(app, guild), allowedMentions: { users: [id], roles: ping } }).catch(() => null);
+    app.intMsgId = card?.id || "";
+    const msg = review?.send ? await review.send(rcSummary(app)).catch(() => null) : null;
     app.msgId = msg?.id || "";
     save(true);
     log(i.guild, `📋 **Candidature #${app.n}** (${pos.name}) de ${i.user}`, 0xf1c40f);
     i.user.send?.({ embeds: [embed(0xf1c40f).setTitle(t(`📋 Candidature #${app.n} envoyée`, `📋 Application #${app.n} sent`)).setDescription(t(`Ta candidature pour **${pos.emoji} ${pos.name}** sur **${i.guild.name}** a bien été reçue. Le staff va la lire et tu recevras la réponse ici. Bonne chance ! 🍀`, `Your application for ${pos.name} was received.`))] }).catch(() => {});
-    return i.editReply(ok(t(`Candidature **#${app.n}** pour **${pos.emoji} ${pos.name}** envoyée ! Tu recevras la réponse en message privé (laisse tes MP ouverts).`, `Application #${app.n} sent!`)));
+    return i.editReply(ok(t(`Candidature **#${app.n}** pour **${pos.emoji} ${pos.name}** envoyée ! Ton ticket : ${ticket}`, `Application #${app.n} sent! Your ticket: ${ticket}`)));
   }
   /* the promotions channel */
   async function rcAnnounce(guild, kind, member, roleId, by, reason) {
@@ -11674,6 +11695,8 @@ const tools = (() => {
     await rcRefreshCard(app, guild);
     const dm = accepted ? t(`🎉 **Félicitations !** Ta candidature **#${app.n}** pour **${pos?.emoji || ""} ${app.posName}** sur **${guild.name}** est **acceptée** ! Bienvenue dans le staff 💜${app.reason ? `\n> ${app.reason}` : ""}`, `🎉 Your application #${app.n} was accepted!`) : t(`Ta candidature **#${app.n}** pour **${app.posName}** sur **${guild.name}** n'a pas été retenue cette fois.${app.reason ? `\n> **Raison :** ${app.reason}` : ""}${RC().cooldownDays ? `\nTu pourras repostuler dans ${RC().cooldownDays} jours. Ne lâche rien 💪` : ""}`, `Your application #${app.n} was not accepted.`);
     member?.user?.send?.(dm).catch(() => {});
+    const tch = app.channelId && (await Promise.resolve(guild.channels.fetch(app.channelId)).catch(() => null));
+    tch?.send?.({ content: `<@${app.user}>`, embeds: [embed(accepted ? 0x57f287 : 0xed4245).setDescription(dm)], allowedMentions: { users: [app.user] } }).catch(() => {});
     log(guild, `📋 Candidature #${app.n} ${accepted ? "acceptée" : "refusée"} par ${i.user}${app.reason ? ` · ${app.reason}` : ""}`, accepted ? 0x57f287 : 0xed4245);
     return note;
   }
@@ -11683,8 +11706,9 @@ const tools = (() => {
     const app = RD().apps[arg];
     if (kind === "close") {
       if (!rcIsRecruiter(i.member)) return reply(i, no(t("Réservé aux recruteurs.", "Recruiters only.")));
-      await i.reply({ content: t("🔒 Fermeture de l'entretien…", "🔒 Closing…") }).catch(() => {});
-      return closeTicketChannel(i.channel, i.user, "entretien terminé");
+      if (app && (app.status === "pending" || app.status === "interview")) return reply(i, no(t("Accepte ou refuse d'abord la candidature.", "Accept or refuse the application first.")));
+      await i.reply({ content: t("🔒 Fermeture du ticket…", "🔒 Closing…") }).catch(() => {});
+      return closeTicketChannel(i.channel, i.user, "candidature terminée");
     }
     if (!app) return reply(i, no(t("Candidature introuvable.", "Application not found.")));
     if (!rcIsRecruiter(i.member)) return reply(i, no(t("Seuls les recruteurs peuvent faire ça.", "Recruiters only.")));
@@ -11697,7 +11721,7 @@ const tools = (() => {
       if (!same) app[kind].push(me);
       save();
       await i.update(rcCard(app, i.guild)).catch(() => {});
-      if (app.channelId && app.intMsgId) rcRefreshCard(app, i.guild).catch(() => {});
+      rcRefreshCard(app, i.guild).catch(() => {});
       return;
     }
     if (kind === "ok") {
@@ -11714,23 +11738,6 @@ const tools = (() => {
       await i.deferReply({ flags: ephemeral });
       await rcDecide(i, app, false, i.fields.getTextInputValue("reason"));
       return i.editReply(ok(t(`Candidature #${app.n} refusée.`, "Refused.")));
-    }
-    if (kind === "int") {
-      await i.deferReply({ flags: ephemeral });
-      const guild = i.guild;
-      const me = client?.user?.id;
-      const allow = [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AttachFiles, P.EmbedLinks];
-      const parent = RC().categoryId && guild.channels.cache.get(RC().categoryId) ? RC().categoryId : undefined;
-      const ch = await Promise.resolve(guild.channels.create({ name: `entretien-${app.n}`, type: ChannelType.GuildText, parent, topic: `rc-ticket:${app.user}:${app.n} · entretien`, permissionOverwrites: [{ id: guild.id, deny: [P.ViewChannel] }, { id: app.user, allow }, { id: i.user.id, allow }, ...RC().recruiters.filter((r) => guild.roles.cache.get(r)).map((r) => ({ id: r, allow })), ...(me ? [{ id: me, allow: [...allow, P.ManageChannels] }] : [])], reason: `entretien #${app.n}` })).catch(() => null);
-      if (!ch) return i.editReply(no(t("Je n'ai pas pu créer le salon d'entretien (il me faut « Gérer les salons »).", "I could not make the interview channel.")));
-      app.status = "interview";
-      app.channelId = ch.id;
-      const m = await ch.send({ content: t(`<@${app.user}> 👋 Bienvenue dans ton **entretien** pour le poste **${app.posName}** ! ${i.user} va te poser quelques questions.`, `Interview for ${app.posName}.`), ...rcCard(app, guild), allowedMentions: { users: [app.user] } }).catch(() => null);
-      app.intMsgId = m?.id || "";
-      await ch.send({ components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`rc:close:${app.n}`).setLabel(t("Fermer l'entretien", "Close the interview")).setEmoji("🔒").setStyle(ButtonStyle.Secondary))] }).catch(() => {});
-      save(true);
-      await rcRefreshCard(app, guild);
-      return i.editReply(ok(t(`Entretien ouvert : ${ch}`, `Interview opened: ${ch}`)));
     }
   }
   async function rcAutocomplete(i) {
@@ -11784,7 +11791,7 @@ const tools = (() => {
           save(true);
         }
       }
-      return i.editReply({ content: ok(t(`Recrutement installé !\n• Créés : ${made.join(" ") || "rien de nouveau"}\n• ${posted ? `Panel posté dans ${panelCh}` : "Panel non posté"}\n• Candidatures (privé, staff) : <#${cfg.reviewChannelId}> · Promotions : <#${cfg.promoChannelId}>\n\nÀ régler ensuite : \`/recrutement recruteurs\` (qui juge les candidatures), \`/recrutement conditions\`, \`/recrutement question\`, et l'ordre des rangs avec \`/staff rang-ajouter\`.`, "Recruitment set up!")), allowedMentions: { parse: [] } });
+      return i.editReply({ content: ok(t(`Recrutement installé !\n• Créés : ${made.join(" ") || "rien de nouveau"}\n• ${posted ? `Panel posté dans ${panelCh}` : "Panel non posté"}\n• Chaque candidature ouvre un **ticket privé** (candidat + recruteurs) dans cette catégorie · liste dans <#${cfg.reviewChannelId}> · Promotions : <#${cfg.promoChannelId}>\n\nÀ régler ensuite : \`/recrutement recruteurs\` (qui juge les candidatures), \`/recrutement conditions\`, \`/recrutement question\`, et l'ordre des rangs avec \`/staff rang-ajouter\`.`, "Recruitment set up!")), allowedMentions: { parse: [] } });
     }
     if (sub === "panel") {
       const ch = i.options.getChannel("salon") || i.channel;
