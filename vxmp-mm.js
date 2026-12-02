@@ -4499,6 +4499,8 @@ const tools = (() => {
       backup: { channelId: "", everyH: 24, lastAt: 0 }, // /backup auto
       memberBackup: { roleId: "", title: "", text: "" }, // /backup membres-panel
       casino: { roleId: "", categoryId: "", channels: {}, minBet: 10, maxBet: 5000 }, // /casino (server coins only)
+      invites: { channelId: "", message: "", leave: "", fakeDays: 7 }, // /invites salon: who invited each newcomer
+      prefix: { char: "." }, // commands written with a prefix: .ban, .rank…
       ticketsys: { seeded: false, types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
       commandsOnly: { channels: [] },
       eco: { shop: [], perMessage: 2, dailyMin: 100, dailyMax: 200 },
@@ -5503,7 +5505,13 @@ const tools = (() => {
           .addSubcommand((s) => s.setName("creer").setDescription(t("Créer la catégorie des compteurs en haut du serveur", "Create the counters category at the top of the server")))
           .addSubcommand((s) => s.setName("supprimer").setDescription(t("Supprimer les compteurs", "Delete the counters")))
       ),
-      cmd("invites", t("Invitations : qui a invité qui", "Invites: who invited whom")).addUserOption((o) => o.setName("membre").setDescription(t("Un membre (vide = le classement)", "A member (empty = the ranking)"))),
+      cmd("invites", t("Invitations : qui a invité qui", "Invites: who invited whom"))
+        .addSubcommand((s) => s.setName("voir").setDescription(t("Les invitations d'un membre", "A member's invites")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre (vide = toi)", "The member (empty = you)"))))
+        .addSubcommand((s) => s.setName("top").setDescription(t("Le classement des inviteurs", "The inviters ranking")))
+        .addSubcommand((s) => s.setName("salon").setDescription(t("Salon où chaque arrivée affiche qui l'a invitée (staff)", "Channel announcing who invited each newcomer (staff)")).addChannelOption((o) => o.setName("salon").setDescription(t("Le salon (vide = couper)", "The channel (empty = off)")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)).addIntegerOption((o) => o.setName("faux_jours").setDescription(t("Compte plus jeune que X jours = faux (7 par défaut, 0 = jamais)", "Account younger than X days = fake")).setMinValue(0).setMaxValue(90)))
+        .addSubcommand((s) => s.setName("message").setDescription(t("Personnaliser les messages d'arrivée et de départ (staff)", "Customise the join and leave messages (staff)")).addStringOption((o) => o.setName("arrivee").setDescription(t("{user} {inviter} {invites} {count} {age} · « - » = par défaut", "Join message")).setMaxLength(1500)).addStringOption((o) => o.setName("depart").setDescription(t("{name} {inviter} {invites} · « - » = par défaut", "Leave message")).setMaxLength(1500)))
+        .addSubcommand((s) => s.setName("bonus").setDescription(t("Ajouter ou retirer des invitations à un membre (staff)", "Add or remove invites (staff)")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)).addIntegerOption((o) => o.setName("nombre").setDescription(t("Ex : 5 ou -2", "E.g. 5 or -2")).setRequired(true)))
+        .addSubcommand((s) => s.setName("reset").setDescription(t("Remettre les invitations à zéro (staff)", "Reset the invites (staff)")).addUserOption((o) => o.setName("membre").setDescription(t("Un membre (vide = tout le monde)", "A member (empty = everyone)")))),
       // channels where only slash commands are allowed
       D(P.ManageGuild, cmd("commandsonly", t("Salon où on ne peut utiliser que les commandes / (refaire = enlever)", "Channel where only / commands are allowed (again = remove)")).addChannelOption((o) => o.setName("salon").setDescription(t("Le salon (vide = celui-ci)", "The channel (empty = this one)")).addChannelTypes(ChannelType.GuildText))),
       // bad words filter
@@ -6115,7 +6123,6 @@ const tools = (() => {
     } catch {
       return reply(i, no(t("Je n'ai pas pu verrouiller (il me faut « Gérer les salons »).", "I could not lock it (I need Manage Channels).")));
     }
-    await channel.send?.({ embeds: [embed(0xed4245).setTitle(t("🔒 Salon verrouillé", "🔒 Channel locked")).setDescription(`${reason}${ms ? `\n${t("Réouverture", "Opens again")} <t:${Math.floor((Date.now() + ms) / 1000)}:R>` : ""}`)] }).catch(() => {});
     await log(i.guild, `🔒 **Lock** <#${channel.id}>  ·  ${t("par", "by")} ${i.user}  ·  ${reason}${ms ? `  ·  ${fmtDuration(ms)}` : ""}`, 0xed4245);
     return reply(i, ok(t(`<#${channel.id}> est verrouillé${ms ? ` pendant ${fmtDuration(ms)}` : ""}.`, `<#${channel.id}> is locked${ms ? ` for ${fmtDuration(ms)}` : ""}.`)));
   };
@@ -6128,7 +6135,6 @@ const tools = (() => {
     } catch {
       return reply(i, no(t("Je n'ai pas pu déverrouiller (il me faut « Gérer les salons »).", "I could not unlock it (I need Manage Channels).")));
     }
-    await channel.send?.({ embeds: [embed(0x57f287).setTitle(t("🔓 Salon déverrouillé", "🔓 Channel unlocked"))] }).catch(() => {});
     await log(i.guild, `🔓 **Unlock** <#${channel.id}>  ·  ${t("par", "by")} ${i.user}`, 0x2ecc71);
     return reply(i, ok(t(`<#${channel.id}> est déverrouillé.`, `<#${channel.id}> is unlocked.`)));
   };
@@ -6145,8 +6151,7 @@ const tools = (() => {
       }
       try {
         await unlockChannel(channel.guild, channel, "timer");
-        await channel.send?.({ embeds: [embed(0x57f287).setTitle(t("🔓 Salon déverrouillé", "🔓 Channel unlocked"))] }).catch(() => {});
-      } catch (error) {
+          } catch (error) {
         console.error("⚠️ Auto unlock failed:", error?.message || error);
         lock.until = now + 5 * 60_000; // try again in 5 minutes
       }
@@ -7383,6 +7388,7 @@ const tools = (() => {
       [t("🎨 Emojis (staff)", "🎨 Emojis (staff)"), "`/emoji pack` `/emoji texte`", P.ManageGuildExpressions],
       [t("💰 Économie", "💰 Economy"), "`/coins solde` `/coins daily` `/coins payer` `/coins top` `/coins boutique` `/coins acheter`"],
       [t("🎮 Jeux", "🎮 Games"), "`/morpion` `/puissance4` `/invites`"],
+      [t("⌨️ Préfixe", "⌨️ Prefix"), t(`Toutes les commandes marchent aussi avec **\`${db.cfg.prefix.char || "."}\`** : \`${db.cfg.prefix.char || "."}ban @membre raison\`, \`${db.cfg.prefix.char || "."}rank\`, \`${db.cfg.prefix.char || "."}casino slots 100\``, "Every command also works with the prefix.")],
       [t("⭐ Vouches", "⭐ Vouches"), "`/vouch` `/vouches voir` `/vouches top`"],
       [t("🎰 Casino", "🎰 Casino"), "`/casino slots` `/casino pileouface` `/casino des` `/casino roulette`"],
       [t("🎵 Musique", "🎵 Music"), "`/musique jouer` `/musique pause` `/musique passer` `/musique volume` `/musique file` `/musique stop`"],
@@ -8185,43 +8191,127 @@ const tools = (() => {
   async function cacheInvites(guild) {
     const list = await Promise.resolve(guild.invites?.fetch?.()).catch(() => null);
     if (!list) return false;
-    inviteUses.set(guild.id, new Map([...list.values()].map((v) => [v.code, { uses: v.uses || 0, inviter: v.inviter?.id || v.inviterId || "" }])));
+    inviteUses.set(guild.id, new Map([...list.values()].map((v) => [v.code, { uses: v.uses || 0, max: v.maxUses || 0, inviter: v.inviter?.id || v.inviterId || "" }])));
     return true;
+  }
+  /* who invited whom: an announcement in the invites channel on every join and leave */
+  const invReal = (s) => Math.max(0, (s?.joins || 0) - (s?.left || 0) - (s?.fake || 0) + (s?.bonus || 0));
+  const INV_JOIN = () => t("📥 {user} vient d'arriver, invité par **{inviter}** qui a maintenant **{invites}** invitation(s) !", "📥 {user} joined, invited by **{inviter}** who now has **{invites}** invite(s)!");
+  const INV_LEAVE = () => t("📤 **{name}** est parti. Il avait été invité par **{inviter}** ({invites} invitation(s)).", "📤 **{name}** left. Invited by **{inviter}** ({invites} invite(s)).");
+  function invFill(text, member, inviterId, how) {
+    const s = db.invites[inviterId];
+    const ageDays = Math.floor((Date.now() - (member.user?.createdTimestamp || Date.now())) / 86_400_000);
+    return String(text || "")
+      .replaceAll("{user}", `${member}`)
+      .replaceAll("{name}", member.user?.username || member.displayName || "?")
+      .replaceAll("{inviter}", inviterId ? `<@${inviterId}>` : how)
+      .replaceAll("{invites}", String(inviterId ? invReal(s) : 0))
+      .replaceAll("{count}", String(member.guild?.memberCount || ""))
+      .replaceAll("{age}", ageDays >= 365 ? t(`${Math.floor(ageDays / 365)} an(s)`, `${Math.floor(ageDays / 365)} year(s)`) : t(`${ageDays} jour(s)`, `${ageDays} day(s)`))
+      .replaceAll("{server}", member.guild?.name || "");
+  }
+  async function invAnnounce(member, inviterId, how, leaving) {
+    const cfg = db.cfg.invites;
+    if (!cfg.channelId) return;
+    const channel = await Promise.resolve(member.guild.channels.fetch(cfg.channelId)).catch(() => null);
+    if (!channel?.send) return;
+    const s = db.invites[inviterId] || {};
+    const fresh = Boolean(member.user?.createdTimestamp) && Date.now() - member.user.createdTimestamp < (cfg.fakeDays || 0) * 86_400_000;
+    const e = embed(leaving ? 0xed4245 : 0x57f287)
+      .setAuthor({ name: member.user?.username || "?", iconURL: member.user?.displayAvatarURL?.() || undefined })
+      .setDescription(invFill(leaving ? cfg.leave || INV_LEAVE() : cfg.message || INV_JOIN(), member, inviterId, how))
+      .setThumbnail(member.user?.displayAvatarURL?.() || null);
+    if (!leaving) e.addFields({ name: t("👤 Membre n°", "👤 Member #"), value: `**${member.guild.memberCount || "?"}**`, inline: true }, { name: t("📅 Compte créé", "📅 Account made"), value: member.user?.createdTimestamp ? `<t:${Math.floor(member.user.createdTimestamp / 1000)}:R>${fresh ? " ⚠️" : ""}` : "?", inline: true });
+    if (inviterId) e.addFields({ name: t("📨 Invitations de l'inviteur", "📨 Inviter's invites"), value: t(`✅ ${invReal(s)} valides · 📥 ${s.joins || 0} · 📤 ${s.left || 0} partis${s.fake ? ` · ⚠️ ${s.fake} faux` : ""}${s.bonus ? ` · 🎁 ${s.bonus} bonus` : ""}`, `✅ ${invReal(s)} valid · 📥 ${s.joins || 0} · 📤 ${s.left || 0} left`), inline: false });
+    if (fresh && !leaving) e.setFooter({ text: t(`⚠️ Compte de moins de ${cfg.fakeDays} jours : compté comme faux`, `⚠️ Account younger than ${cfg.fakeDays} days: counted as fake`) });
+    await channel.send({ embeds: [e], allowedMentions: { parse: [] } }).catch(() => {});
   }
   async function trackJoin(member) {
     const guild = member.guild;
     const old = inviteUses.get(guild.id) || new Map();
     const list = await Promise.resolve(guild.invites?.fetch?.()).catch(() => null);
-    if (!list) return "";
-    const now = new Map([...list.values()].map((v) => [v.code, { uses: v.uses || 0, inviter: v.inviter?.id || v.inviterId || "" }]));
-    inviteUses.set(guild.id, now);
-    let inviter = "";
-    for (const [code, v] of now) if (v.uses > (old.get(code)?.uses || 0)) inviter = v.inviter;
-    if (!inviter || inviter === member.id) return "";
-    db.invitedBy[member.id] = inviter;
-    const s = (db.invites[inviter] ||= { joins: 0, left: 0 });
-    s.joins++;
-    save();
+    let inviter = "", how = t("un lien inconnu", "an unknown link");
+    if (list) {
+      const now = new Map([...list.values()].map((v) => [v.code, { uses: v.uses || 0, max: v.maxUses || 0, inviter: v.inviter?.id || v.inviterId || "" }]));
+      inviteUses.set(guild.id, now);
+      for (const [code, v] of now) if (v.uses > (old.get(code)?.uses || 0)) inviter = v.inviter;
+      // the link was used up and deleted (one use): the one that is gone
+      if (!inviter) for (const [code, v] of old) if (!now.has(code) && v.inviter && v.max && v.uses + 1 >= v.max) inviter = v.inviter;
+    }
+    if (!inviter && guild.vanityURLCode) how = t(`le lien du serveur (discord.gg/${guild.vanityURLCode})`, `the server link (discord.gg/${guild.vanityURLCode})`);
+    if (inviter === member.id) inviter = "";
+    if (inviter) {
+      db.invitedBy[member.id] = inviter;
+      const st = (db.invites[inviter] ||= { joins: 0, left: 0 });
+      st.joins++;
+      if (member.user?.createdTimestamp && Date.now() - member.user.createdTimestamp < (db.cfg.invites.fakeDays || 0) * 86_400_000) {
+        st.fake = (st.fake || 0) + 1;
+        db.fakeInvite = { ...(db.fakeInvite || {}), [member.id]: true };
+      }
+      save();
+    }
+    await invAnnounce(member, inviter, how, false);
     return inviter;
   }
-  function trackLeave(member) {
+  async function trackLeave(member) {
     const inviter = db.invitedBy[member.id];
-    if (!inviter) return;
-    const s = (db.invites[inviter] ||= { joins: 0, left: 0 });
-    s.left++;
-    delete db.invitedBy[member.id];
-    save();
+    if (inviter) {
+      const s = (db.invites[inviter] ||= { joins: 0, left: 0 });
+      if (db.fakeInvite?.[member.id]) {
+        s.fake = Math.max(0, (s.fake || 0) - 1); // a fake one that leaves is counted once (as gone)
+        delete db.fakeInvite[member.id];
+      }
+      s.left++;
+      delete db.invitedBy[member.id];
+      save();
+    }
+    await invAnnounce(member, inviter || "", t("un lien inconnu", "an unknown link"), true);
   }
   H.invites = async (i) => {
-    const user = i.options.getUser("membre");
-    const real = (s) => Math.max(0, (s?.joins || 0) - (s?.left || 0));
-    if (user) {
-      const s = db.invites[user.id] || { joins: 0, left: 0 };
-      return i.reply({ embeds: [embed(0x5865f2).setTitle(t(`📨  Invitations de ${user.username}`, `📨  ${user.username}'s invites`)).setDescription(t(`**${real(s)}** invitation(s) valide(s)\n📥 ${s.joins} arrivé(s) · 📤 ${s.left} parti(s)`, `**${real(s)}** valid invite(s)\n📥 ${s.joins} joined · 📤 ${s.left} left`))], allowedMentions: { parse: [] } });
+    const sub = i.options.getSubcommand(false) || "voir";
+    const cfg = db.cfg.invites;
+    if (["salon", "message", "bonus", "reset"].includes(sub) && need_perm(i, P.ManageGuild)) return;
+    if (sub === "salon") {
+      const channel = i.options.getChannel("salon");
+      cfg.channelId = channel ? channel.id : "";
+      const days = i.options.getInteger("faux_jours");
+      if (days !== null) cfg.fakeDays = days;
+      save(true);
+      return reply(i, ok(channel ? t(`Chaque arrivée et départ sera annoncé dans ${channel}, avec qui a invité la personne. Les comptes de moins de **${cfg.fakeDays} jours** comptent comme faux.`, `Joins and leaves will be announced in ${channel}.`) : t("Annonces des invitations coupées.", "Invite announcements off.")));
     }
-    const rows = Object.entries(db.invites).map(([id, s]) => [id, real(s), s]).filter((r) => r[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    if (sub === "message") {
+      for (const [opt, key] of [["arrivee", "message"], ["depart", "leave"]]) {
+        const v = i.options.getString(opt);
+        if (v !== null) cfg[key] = ["-", "défaut", "defaut"].includes(v.trim().toLowerCase()) ? "" : v.replace(/\\n/g, "\n").slice(0, 1500);
+      }
+      save(true);
+      return reply(i, ok(t(`Messages enregistrés.\n**Arrivée :** ${cfg.message || INV_JOIN()}\n**Départ :** ${cfg.leave || INV_LEAVE()}\n-# Variables : {user} {name} {inviter} {invites} {count} {age} {server}`, "Messages saved.")));
+    }
+    if (sub === "bonus") {
+      const user = i.options.getUser("membre");
+      const n = i.options.getInteger("nombre");
+      const st = (db.invites[user.id] ||= { joins: 0, left: 0 });
+      st.bonus = (st.bonus || 0) + n;
+      save(true);
+      return reply(i, ok(t(`${n >= 0 ? "+" : ""}${n} invitation(s) pour <@${user.id}> : il en a maintenant **${invReal(st)}**.`, `${user} now has ${invReal(st)} invite(s).`)));
+    }
+    if (sub === "reset") {
+      const user = i.options.getUser("membre");
+      if (user) delete db.invites[user.id];
+      else db.invites = {};
+      save(true);
+      return reply(i, ok(user ? t(`Invitations de <@${user.id}> remises à zéro.`, "Reset.") : t("Toutes les invitations sont remises à zéro.", "Every invite reset.")));
+    }
+    if (sub === "voir") {
+      const user = i.options.getUser("membre") || i.user;
+      const st = db.invites[user.id] || { joins: 0, left: 0 };
+      const invited = Object.entries(db.invitedBy).filter(([, by]) => by === user.id).slice(-10).map(([id]) => `<@${id}>`);
+      const rank = Object.entries(db.invites).map(([id, x]) => [id, invReal(x)]).filter((r) => r[1] > 0).sort((a, b) => b[1] - a[1]).findIndex(([id]) => id === user.id) + 1;
+      return i.reply({ embeds: [embed(0x5865f2).setAuthor({ name: user.username, iconURL: user.displayAvatarURL?.() || undefined }).setTitle(t("📨  Invitations", "📨  Invites")).setDescription(t(`**${invReal(st)}** invitation(s) valide(s)${rank ? ` · **#${rank}** du classement` : ""}`, `**${invReal(st)}** valid invite(s)`)).addFields({ name: t("📥 Arrivés", "📥 Joined"), value: String(st.joins || 0), inline: true }, { name: t("📤 Partis", "📤 Left"), value: String(st.left || 0), inline: true }, { name: t("⚠️ Faux", "⚠️ Fake"), value: String(st.fake || 0), inline: true }, { name: "🎁 Bonus", value: String(st.bonus || 0), inline: true }, { name: t("👥 Derniers invités encore là", "👥 Last invited still here"), value: invited.join(" ") || "—" })], allowedMentions: { parse: [] } });
+    }
+    const rows = Object.entries(db.invites).map(([id, st]) => [id, invReal(st), st]).filter((r) => r[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 10);
     const medal = ["🥇", "🥈", "🥉"];
-    return i.reply({ embeds: [embed(0x5865f2).setTitle(t("📨  Meilleurs inviteurs", "📨  Top inviters")).setDescription(rows.length ? rows.map(([id, n, s], k) => `${medal[k] || `**${k + 1}.**`} <@${id}> · **${n}** (${s.left} ${t("parti(s)", "left")})`).join("\n") : t("*Personne pour le moment.*", "*Nobody yet.*"))], allowedMentions: { parse: [] } });
+    return i.reply({ embeds: [embed(0x5865f2).setTitle(t("📨  Meilleurs inviteurs", "📨  Top inviters")).setDescription(rows.length ? rows.map(([id, n, st], k) => `${medal[k] || `**${k + 1}.**`} <@${id}> · **${n}** ${t("invitation(s)", "invite(s)")} · -# 📤 ${st.left || 0}${st.fake ? ` · ⚠️ ${st.fake}` : ""}`).join("\n") : t("*Personne pour le moment.*", "*Nobody yet.*"))], allowedMentions: { parse: [] } });
   };
 
   /* ---------- channels for / commands only ---------- */
@@ -9574,6 +9664,7 @@ const tools = (() => {
   };
   SHAPES["ticketsys.panel"] = (v) => (isMap(v) ? { title: String(v.title || "").slice(0, 256), description: String(v.description || "").slice(0, 4000), color: hexOr(v.color), image: /^https?:\/\//.test(String(v.image || "")) ? String(v.image).slice(0, 500) : "", style: v.style === "menu" ? "menu" : "buttons" } : undefined);
   SHAPES["ticketsys.seeded"] = () => undefined;
+  SHAPES["prefix.char"] = (v) => (typeof v === "string" && /^[^\s/@#<>`*_~|]{0,3}$/.test(v.trim()) ? v.trim() : undefined); // empty = off
   SHAPES["ticketsys.panels"] = () => undefined; // the posted panels are kept by the bot
   SHAPES["pings.off"] = (v) => (Array.isArray(v) ? [...new Set(v.map(String).filter((id) => PINGS.some((p) => p.id === id)))] : undefined);
   SHAPES["pings.roles"] = (v) => (isMap(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => PINGS.some((p) => p.id === k)).map(([k, r]) => [k, String(r || "").replace(/\D/g, "")]).filter(([, r]) => r)) : undefined);
@@ -12025,6 +12116,235 @@ const tools = (() => {
   let tickTimer = null;
   let panelTimer = null;
   let exitHooked = false;
+  /* ---------- prefix commands: ".ban @someone reason" runs the same thing as /ban ---------- */
+  const PREFIX_SKIP = new Set(["dashboard"]); // its login link must stay private
+  const PREFIX_ALIASES = { mute: "timeout", tempmute: "timeout", unmute: "untimeout", lb: "leaderboard", top: "leaderboard", purge: "clear", h: "help", aide: "help", niveau: "rank", lvl: "rank", av: "avatar", si: "serverinfo", ui: "userinfo", ping: "ping" };
+  let prefixSchemas = null;
+  const prefixSchema = (name) => (prefixSchemas ||= new Map(commands().map((c) => [c.name, c]))).get(name);
+  const OPT = { SUB: 1, GROUP: 2, STRING: 3, INTEGER: 4, BOOLEAN: 5, USER: 6, CHANNEL: 7, ROLE: 8, MENTIONABLE: 9, NUMBER: 10, ATTACHMENT: 11 };
+  const idIn = (s) => (String(s).match(/^<[@#][!&]?(\d{15,25})>$/) || String(s).match(/^(\d{15,25})$/) || [])[1] || "";
+  function prefixUsage(pre, name, sub, options) {
+    const parts = (options || []).filter((o) => o.type > 2).map((o) => (o.required ? `<${o.name}>` : `[${o.name}]`));
+    return `\`${pre}${name}${sub ? ` ${sub}` : ""}${parts.length ? ` ${parts.join(" ")}` : ""}\``;
+  }
+  /* one value read from the words of the message (null = this word is not for this option) */
+  async function prefixValue(o, word, message) {
+    const g = message.guild;
+    if (o.type === OPT.STRING) {
+      if (o.name === "duree" && !/^\d+\s*[a-z]*$/i.test(word)) return null; // "10m", "2h"
+      if (o.choices?.length) return o.choices.find((c) => String(c.value).toLowerCase() === word.toLowerCase() || String(c.name).toLowerCase() === word.toLowerCase())?.value ?? null;
+      return word;
+    }
+    if (o.type === OPT.INTEGER || o.type === OPT.NUMBER) {
+      const n = o.type === OPT.INTEGER ? (/^-?\d+$/.test(word) ? parseInt(word, 10) : NaN) : Number(word.replace(",", "."));
+      if (!Number.isFinite(n)) return null;
+      if (o.choices?.length && !o.choices.some((c) => c.value === n)) return null;
+      return n;
+    }
+    if (o.type === OPT.BOOLEAN) return /^(oui|yes|true|on|1|vrai)$/i.test(word) ? true : /^(non|no|false|off|0|faux)$/i.test(word) ? false : null;
+    if (o.type === OPT.USER || o.type === OPT.MENTIONABLE) {
+      const id = idIn(word);
+      if (!id || word.startsWith("<#") || word.startsWith("<@&")) return null;
+      const user = await Promise.resolve(client.users.fetch(id)).catch(() => null);
+      return user ? { user, member: await Promise.resolve(g.members.fetch(id)).catch(() => null) } : null;
+    }
+    if (o.type === OPT.ROLE) {
+      const id = idIn(word);
+      return (id && g.roles.cache.get(id)) || [...g.roles.cache.values()].find((r) => r.name.toLowerCase() === word.toLowerCase().replace(/^@/, "")) || null;
+    }
+    if (o.type === OPT.CHANNEL) {
+      const id = idIn(word);
+      const ch = (id && g.channels.cache.get(id)) || [...g.channels.cache.values()].find((c) => c.name.toLowerCase() === word.toLowerCase().replace(/^#/, ""));
+      if (!ch || (o.channel_types?.length && !o.channel_types.includes(ch.type))) return null;
+      return ch;
+    }
+    return null;
+  }
+  async function onPrefix(message) {
+    const pre = db.cfg.prefix.char;
+    if (!pre || !message.guild || message.author?.bot || !message.member) return false;
+    const content = String(message.content || "");
+    if (!content.startsWith(pre)) return false;
+    const body = content.slice(pre.length);
+    const head = body.match(/^([\p{L}\d_-]+)/u);
+    if (!head) return false;
+    let name = head[1].toLowerCase();
+    name = PREFIX_ALIASES[name] || name;
+    if (!NAMES.has(name) || PREFIX_SKIP.has(name) || (!MM_ON && MM_ONLY.has(name))) return false;
+    const schema = prefixSchema(name);
+    if (!schema) return false;
+    const say = (text) => message.reply({ content: text, allowedMentions: { repliedUser: false, parse: [] } }).then((m) => setTimeout(() => m.delete().catch(() => {}), 10_000).unref?.()).catch(() => {});
+    // the same permission as the / command
+    if (schema.default_member_permissions != null) {
+      const need = BigInt(schema.default_member_permissions);
+      const have = BigInt(message.member.permissions?.bitfield ?? 0);
+      if ((have & 8n) !== 8n && (have & need) !== need) return say(no(t("Tu n'as pas la permission d'utiliser cette commande.", "You are not allowed to use this command."))), true;
+    }
+    // the words (quotes keep a sentence together)
+    const words = [];
+    const re = /"([^"]*)"|«\s*([^»]*?)\s*»|(\S+)/g;
+    const rest = body.slice(head[0].length);
+    for (let m; (m = re.exec(rest)); ) words.push({ v: m[1] ?? m[2] ?? m[3], at: m.index });
+    let options = schema.options || [];
+    let group = null, sub = null;
+    if (options.some((o) => o.type === OPT.GROUP)) {
+      const gName = words[0]?.v?.toLowerCase();
+      const gr = options.find((o) => o.type === OPT.GROUP && o.name === gName);
+      if (gr) {
+        group = gr.name;
+        words.shift();
+        options = gr.options || [];
+      }
+    }
+    if (options.some((o) => o.type === OPT.SUB)) {
+      const subs = options.filter((o) => o.type === OPT.SUB);
+      const sName = words[0]?.v?.toLowerCase();
+      const sb = subs.find((o) => o.name === sName);
+      if (!sb) return say(t(`ℹ️ **${pre}${name}** : ${subs.map((x) => `\`${pre}${name} ${x.name}\``).join(" · ")}`, `ℹ️ ${subs.map((x) => `${pre}${name} ${x.name}`).join(" · ")}`)), true;
+      sub = sb.name;
+      words.shift();
+      options = sb.options || [];
+    }
+    const vals = {};
+    // name:value anywhere
+    for (let k = words.length - 1; k >= 0; k--) {
+      const kv = words[k].v.match(/^([\w-]+):(.+)$/s);
+      const o = kv && options.find((x) => x.name === kv[1].toLowerCase());
+      if (!o) continue;
+      const v = await prefixValue(o, kv[2], message);
+      if (v !== null) {
+        vals[o.name] = v;
+        words.splice(k, 1);
+      }
+    }
+    // then the words in order
+    const todo = options.filter((o) => !(o.name in vals) && o.type !== OPT.ATTACHMENT);
+    for (const [k, o] of todo.entries()) {
+      if (!words.length) break;
+      const laterText = todo.slice(k + 1).some((x) => x.type === OPT.STRING && !x.choices?.length);
+      if (o.type === OPT.STRING && !o.choices?.length && o.name !== "duree" && !laterText) {
+        vals[o.name] = rest.slice(words[0].at).trim().replace(/^"(.*)"$/s, "$1"); // a text at the end takes the rest of the message
+        words.length = 0;
+        break;
+      }
+      const v = await prefixValue(o, words[0].v, message);
+      if (v === null) {
+        if (o.required) return say(no(t(`\`${words[0].v}\` ne va pas pour **${o.name}**. Utilisation : ${prefixUsage(pre, name, sub, options)}`, `Usage: ${prefixUsage(pre, name, sub, options)}`))), true;
+        continue; // an optional one that is not there
+      }
+      vals[o.name] = v;
+      words.shift();
+    }
+    const files = [...(message.attachments?.values?.() || [])];
+    for (const o of options.filter((x) => x.type === OPT.ATTACHMENT)) if (!(o.name in vals) && files.length) vals[o.name] = files.shift();
+    const missing = options.filter((o) => o.required && !(o.name in vals));
+    if (missing.length) return say(t(`ℹ️ Utilisation : ${prefixUsage(pre, name, sub, options)}`, `ℹ️ Usage: ${prefixUsage(pre, name, sub, options)}`)), true;
+    await prefixRun(message, name, group, sub, vals);
+    return true;
+  }
+  /* a pretend interaction: the / command code runs as it is, the answers go in the channel */
+  async function prefixRun(message, name, group, sub, vals) {
+    let sent = null, hidden = false;
+    const clean = (body) => {
+      const b = typeof body === "string" ? { content: body } : { ...(body || {}) };
+      const eph = Boolean((Number(b.flags) || 0) & Number(ephemeral)) || b.ephemeral === true;
+      delete b.flags;
+      delete b.ephemeral;
+      delete b.fetchReply;
+      delete b.withResponse;
+      b.allowedMentions = { repliedUser: false, ...(b.allowedMentions || { parse: [] }) };
+      return [b, eph];
+    };
+    // a private answer is shown for a few seconds, then removed with the command
+    const vanish = () => {
+      if (!hidden || !sent) return;
+      setTimeout(() => {
+        sent?.delete?.().catch(() => {});
+        message.delete?.().catch(() => {});
+      }, 12_000).unref?.();
+    };
+    const out = async (body) => {
+      const [b, eph] = clean(body);
+      if (eph && b.files?.length) {
+        // a private file (like a backup) goes in private messages
+        const dm = await message.author.send(b).catch(() => null);
+        if (dm) return dm;
+      }
+      hidden = hidden || eph;
+      sent = sent ? await sent.edit(b).catch(() => sent) : await message.reply(b).catch(() => message.channel.send(b).catch(() => null));
+      vanish();
+      return sent;
+    };
+    const get = (k) => (k in vals ? vals[k] : null);
+    const ix = {
+      id: message.id,
+      prefixed: true,
+      commandName: name,
+      guild: message.guild,
+      guildId: message.guild.id,
+      channel: message.channel,
+      channelId: message.channelId,
+      user: message.author,
+      member: message.member,
+      memberPermissions: message.member.permissions,
+      client: message.client || client,
+      createdTimestamp: Date.now(),
+      locale: "fr",
+      deferred: false,
+      replied: false,
+      isChatInputCommand: () => true,
+      isCommand: () => true,
+      isRepliable: () => true,
+      inGuild: () => true,
+      isAutocomplete: () => false,
+      isButton: () => false,
+      isStringSelectMenu: () => false,
+      isUserSelectMenu: () => false,
+      isRoleSelectMenu: () => false,
+      isChannelSelectMenu: () => false,
+      isModalSubmit: () => false,
+      options: {
+        getSubcommand: () => sub,
+        getSubcommandGroup: () => group,
+        getString: get,
+        getInteger: get,
+        getNumber: get,
+        getBoolean: get,
+        getUser: (k) => get(k)?.user ?? null,
+        getMember: (k) => get(k)?.member ?? null,
+        getRole: get,
+        getChannel: get,
+        getMentionable: (k) => get(k)?.member ?? get(k)?.user ?? null,
+        getAttachment: (k) => {
+          const a = get(k);
+          return a ? { url: a.url, name: a.name, contentType: a.contentType, size: a.size } : null;
+        },
+        getFocused: () => "",
+        get: (k) => (k in vals ? { name: k, value: vals[k] } : null),
+      },
+      reply: async (b) => {
+        ix.replied = true;
+        return out(b);
+      },
+      deferReply: async (o) => {
+        ix.deferred = true;
+        hidden = hidden || Boolean((Number(o?.flags) || 0) & Number(ephemeral)) || o?.ephemeral === true;
+        message.channel.sendTyping?.().catch(() => {});
+      },
+      editReply: async (b) => out(b),
+      followUp: async (b) => {
+        const [x] = clean(b);
+        return message.channel.send(x).catch(() => null);
+      },
+      fetchReply: async () => sent,
+      deleteReply: async () => sent?.delete?.().catch(() => {}),
+      showModal: async () => out({ content: no(t(`Cette commande ouvre une fenêtre : utilise-la avec **/${name}**.`, `This command opens a window: use **/${name}**.`)), flags: ephemeral }),
+      update: async (b) => out(b),
+      deferUpdate: async () => {},
+    };
+    await handleInteraction(ix);
+  }
+
   function attach(discordClient, canReadMessages) {
     client = discordClient;
     canRead = Boolean(canReadMessages);
@@ -12036,6 +12356,7 @@ const tools = (() => {
     client.on(Events.MessageCreate, async (message) => {
       try {
         if (message.member && db.cfg.supporter.tagRole) syncTag(message.member).catch(() => {});
+        if (await onPrefix(message)) return;
         if (await onCommandsOnly(message)) return;
         if (await onCounting(message)) return;
         if (await protect(message)) return;
@@ -12064,7 +12385,7 @@ const tools = (() => {
       await syncStatus(p).catch(() => {});
       if (p?.member) await syncTag(p.member).catch(() => {}); // profile changes (like the server tag) come with presence updates too
     });
-    client.on(Events.GuildMemberRemove, (m) => trackLeave(m));
+    client.on(Events.GuildMemberRemove, (m) => trackLeave(m).catch(() => {}));
     client.on(Events.InviteCreate, (inv) => inv.guild && cacheInvites(inv.guild).catch(() => {}));
     client.on(Events.InviteDelete, (inv) => inv.guild && cacheInvites(inv.guild).catch(() => {}));
     client.on(Events.ChannelCreate, (c) => scamCheckChannel(c).catch(() => {}));
@@ -12099,7 +12420,7 @@ const tools = (() => {
     else console.log("🧰 Multitools enabled (levels, moderation, welcome, roles, fun, logs, security).");
   }
 
-  return { ON, commands, handleInteraction, attach, transcript: saveTranscript, logChannelId: () => (ON ? db.cfg.logs.channelId : ""), _test: { saveBackdrop, removeBackdrop, backdropPreview, hasBackdrop, BG_KINDS, welcomeCard, saveCardBackground, fetchPng, wipeRoles, saveBackup, snapshotGuild, restoreGuild, wipeChannels, refreshPingPanels, PINGS, pingPanelBody, makePingRoles, dashRequest, dashTokens, cleanSection, dashState, thankSupporter, thanked, scanSupporters, syncTag, syncStatus, wearsTag, emojiPending, renderEmoji, addCoins, coinsOf, duels, onCounting, tickCounters, cacheInvites, trackJoin, trackLeave, onCommandsOnly, badWordIn, refreshXpBoard, saveTranscript, transcriptHtml, scamCheckChannel, scamOnJoin, tickIdleTickets, closeTicketChannel, translateReset: () => (translatorDown.clear(), (translatorFirst = 0)), TRANSLATORS: () => TRANSLATORS, translateTicket, vouchStats, vouchRanking, refreshVouchPanel, onVouchChannelMessage, postSticky, roomPanel, onLeave, ctPhase, tickVoiceXp, claimGate, loadAvatar, onVoice, tickVoc, tickLocks, createLevelRoles, giveRewards, tickAutoQuiz, quizzes, expireQuiz, onQuizAnswer, addXp, norm, makeQuiz, gfx, save, load, levelOf, need, onXp, protect, parseDuration, getDb: () => db, H, fill, draw, endGiveaway, tickGiveaways, onJoin, roleButton, pollVote, giveawayJoin } };
+  return { ON, commands, handleInteraction, attach, transcript: saveTranscript, logChannelId: () => (ON ? db.cfg.logs.channelId : ""), _test: { onPrefix, saveBackdrop, removeBackdrop, backdropPreview, hasBackdrop, BG_KINDS, welcomeCard, saveCardBackground, fetchPng, wipeRoles, saveBackup, snapshotGuild, restoreGuild, wipeChannels, refreshPingPanels, PINGS, pingPanelBody, makePingRoles, dashRequest, dashTokens, cleanSection, dashState, thankSupporter, thanked, scanSupporters, syncTag, syncStatus, wearsTag, emojiPending, renderEmoji, addCoins, coinsOf, duels, onCounting, tickCounters, cacheInvites, trackJoin, trackLeave, onCommandsOnly, badWordIn, refreshXpBoard, saveTranscript, transcriptHtml, scamCheckChannel, scamOnJoin, tickIdleTickets, closeTicketChannel, translateReset: () => (translatorDown.clear(), (translatorFirst = 0)), TRANSLATORS: () => TRANSLATORS, translateTicket, vouchStats, vouchRanking, refreshVouchPanel, onVouchChannelMessage, postSticky, roomPanel, onLeave, ctPhase, tickVoiceXp, claimGate, loadAvatar, onVoice, tickVoc, tickLocks, createLevelRoles, giveRewards, tickAutoQuiz, quizzes, expireQuiz, onQuizAnswer, addXp, norm, makeQuiz, gfx, save, load, levelOf, need, onXp, protect, parseDuration, getDb: () => db, H, fill, draw, endGiveaway, tickGiveaways, onJoin, roleButton, pollVote, giveawayJoin } };
 })();
 
 /* =====================================================
