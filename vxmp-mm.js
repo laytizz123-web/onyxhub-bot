@@ -5201,7 +5201,7 @@ const tools = (() => {
           .addSubcommand((s) => s.setName("poste-ajouter").setDescription(t("Ajouter un poste", "Add a position")).addStringOption((o) => o.setName("nom").setDescription(t("Ex : Développeur", "E.g. Developer")).setRequired(true).setMaxLength(60)).addStringOption((o) => o.setName("emoji").setDescription("Emoji").setMaxLength(40)).addStringOption((o) => o.setName("description").setDescription(t("Une phrase sur le panel", "A line on the panel")).setMaxLength(100)).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle donné si accepté", "The role given when accepted"))))
           .addSubcommand((s) => s.setName("poste-modifier").setDescription(t("Modifier un poste", "Change a position")).addStringOption((o) => o.setName("poste").setDescription(t("Le poste", "The position")).setRequired(true).setAutocomplete(true)).addStringOption((o) => o.setName("nom").setDescription(t("Nouveau nom", "New name")).setMaxLength(60)).addStringOption((o) => o.setName("emoji").setDescription("Emoji").setMaxLength(40)).addStringOption((o) => o.setName("description").setDescription("Description").setMaxLength(100)).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle donné si accepté", "The role given when accepted"))))
           .addSubcommand((s) => s.setName("poste-supprimer").setDescription(t("Supprimer un poste", "Delete a position")).addStringOption((o) => o.setName("poste").setDescription(t("Le poste", "The position")).setRequired(true).setAutocomplete(true)))
-          .addSubcommand((s) => s.setName("question").setDescription(t("Les questions d'un poste (5 max)", "A position's questions")).addStringOption((o) => o.setName("poste").setDescription(t("Le poste", "The position")).setRequired(true).setAutocomplete(true)).addStringOption((o) => o.setName("action").setDescription("Action").setRequired(true).addChoices({ name: t("ajouter", "add"), value: "ajouter" }, { name: t("modifier", "change"), value: "modifier" }, { name: t("retirer", "remove"), value: "retirer" }, { name: t("tout vider", "clear"), value: "vider" }, { name: t("questions de base", "default questions"), value: "base" })).addStringOption((o) => o.setName("texte").setDescription(t("La question", "The question")).setMaxLength(45)).addBooleanOption((o) => o.setName("longue").setDescription(t("Grande réponse", "Long answer"))).addBooleanOption((o) => o.setName("obligatoire").setDescription(t("Obligatoire (oui par défaut)", "Required"))).addIntegerOption((o) => o.setName("numero").setDescription(t("Numéro à modifier ou retirer", "Number to change or remove")).setMinValue(1).setMaxValue(5)))
+          .addSubcommand((s) => s.setName("question").setDescription(t("Les questions d'un poste (5 max)", "A position's questions")).addStringOption((o) => o.setName("poste").setDescription(t("Le poste", "The position")).setRequired(true).setAutocomplete(true)).addStringOption((o) => o.setName("action").setDescription("Action").setRequired(true).addChoices({ name: t("ajouter", "add"), value: "ajouter" }, { name: t("modifier", "change"), value: "modifier" }, { name: t("retirer", "remove"), value: "retirer" }, { name: t("tout vider", "clear"), value: "vider" }, { name: t("questions de base", "default questions"), value: "base" })).addStringOption((o) => o.setName("texte").setDescription(t("La question (100 caractères max)", "The question (100 characters max)")).setMaxLength(100)).addBooleanOption((o) => o.setName("longue").setDescription(t("Grande réponse", "Long answer"))).addBooleanOption((o) => o.setName("obligatoire").setDescription(t("Obligatoire (oui par défaut)", "Required"))).addIntegerOption((o) => o.setName("numero").setDescription(t("Numéro à modifier ou retirer", "Number to change or remove")).setMinValue(1).setMaxValue(5)))
           .addSubcommand((s) => s.setName("conditions").setDescription(t("Conditions pour postuler", "Requirements to apply")).addIntegerOption((o) => o.setName("age_compte").setDescription(t("Âge minimum du compte (jours)", "Minimum account age (days)")).setMinValue(0).setMaxValue(3650)).addIntegerOption((o) => o.setName("jours_serveur").setDescription(t("Jours minimum sur le serveur", "Minimum days on the server")).setMinValue(0).setMaxValue(365)).addIntegerOption((o) => o.setName("niveau").setDescription(t("Niveau XP minimum", "Minimum XP level")).setMinValue(0).setMaxValue(500)).addIntegerOption((o) => o.setName("warns_max").setDescription(t("Avertissements max (-1 = pas de limite)", "Max warnings (-1 = no limit)")).setMinValue(-1).setMaxValue(50)).addIntegerOption((o) => o.setName("delai_jours").setDescription(t("Jours avant de repostuler après une candidature", "Days before applying again")).setMinValue(0).setMaxValue(365)))
           .addSubcommand((s) => s.setName("recruteurs").setDescription(t("Ajouter / retirer un rôle qui juge les candidatures", "Add / remove a recruiter role")).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle", "The role")).setRequired(true)))
           .addSubcommand((s) => s.setName("candidatures").setDescription(t("Voir les candidatures en cours", "See the open applications")))
@@ -5243,7 +5243,7 @@ const tools = (() => {
               .setDescription(t("Les questions posées avant l'ouverture (5 max)", "The questions asked before opening (5 max)"))
               .addStringOption((o) => o.setName("type").setDescription(t("Le type de ticket", "The kind of ticket")).setRequired(true).setAutocomplete(true))
               .addStringOption((o) => o.setName("action").setDescription(t("Ajouter, retirer ou tout vider", "Add, remove or clear")).setRequired(true).addChoices({ name: t("ajouter", "add"), value: "ajouter" }, { name: t("retirer", "remove"), value: "retirer" }, { name: t("tout vider", "clear"), value: "vider" }))
-              .addStringOption((o) => o.setName("texte").setDescription(t("La question, ex : Quel est ton problème ?", "The question")).setMaxLength(45))
+              .addStringOption((o) => o.setName("texte").setDescription(t("La question, ex : Quel est ton problème ? (100 max)", "The question")).setMaxLength(100))
               .addBooleanOption((o) => o.setName("obligatoire").setDescription(t("Réponse obligatoire (oui par défaut)", "Answer required (yes by default)")))
               .addBooleanOption((o) => o.setName("longue").setDescription(t("Grande zone de texte", "Big text box")))
               .addIntegerOption((o) => o.setName("numero").setDescription(t("Le numéro de la question à retirer", "The number of the question to remove")).setMinValue(1).setMaxValue(5))
@@ -9730,7 +9730,7 @@ const tools = (() => {
           color: hexOr(x?.color),
           categoryId: String(x?.categoryId || "").replace(/\D/g, ""),
           roles: ids(x?.roles).slice(0, 25),
-          questions: (Array.isArray(x?.questions) ? x.questions : []).map((q) => ({ label: String(q?.label || "").trim().slice(0, 45), required: q?.required !== false, long: Boolean(q?.long) })).filter((q) => q.label).slice(0, 5),
+          questions: (Array.isArray(x?.questions) ? x.questions : []).map((q) => ({ label: String(q?.label || "").trim().slice(0, 100), required: q?.required !== false, long: Boolean(q?.long) })).filter((q) => q.label).slice(0, 5),
           prefix: String(x?.prefix || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "ticket",
           max: Math.max(0, Math.min(10, Math.round(Number(x?.max ?? 1) || 0))),
           ping: x?.ping !== false,
@@ -10535,6 +10535,18 @@ const tools = (() => {
   };
 
   /* ---------- /ticket: a ticket system set up entirely by the server (types, questions, staff, panel) ---------- */
+  /* Discord shows 45 characters above a box: a longer question is cut at a word, the whole question goes inside the box */
+  const qTitle = (text) => {
+    const s = String(text || "").trim();
+    if (s.length <= 45) return s || "?";
+    const cut = s.slice(0, 44);
+    return `${cut.slice(0, cut.lastIndexOf(" ") > 25 ? cut.lastIndexOf(" ") : 44).trim()}…`;
+  };
+  const qInput = (q, k) => {
+    const box = new TextInputBuilder().setCustomId(`q${k}`).setLabel(qTitle(q.label)).setStyle(q.long ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(q.required !== false).setMaxLength(q.long ? 1000 : 200);
+    if (String(q.label).length > 45) box.setPlaceholder(String(q.label).slice(0, 100));
+    return box;
+  };
   const TK = () => db.cfg.ticketsys;
   const tkType = (id) => TK().types.find((x) => x.id === id) || null;
   const tkHex = (c, d = 0x8f63ff) => (/^#[0-9a-f]{6}$/i.test(c || "") ? parseInt(c.slice(1), 16) : d);
@@ -10595,7 +10607,7 @@ const tools = (() => {
     if (type.questions.length) {
       const modal = new ModalBuilder().setCustomId(`tk:m:${type.id}`).setTitle(`${type.emoji} ${type.name}`.slice(0, 45));
       type.questions.slice(0, 5).forEach((q, k) =>
-        modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(`q${k}`).setLabel(String(q.label).slice(0, 45)).setStyle(q.long ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(q.required !== false).setMaxLength(q.long ? 1000 : 200)))
+        modal.addComponents(new ActionRowBuilder().addComponents(qInput(q, k)))
       );
       return i.showModal(modal);
     }
@@ -10740,7 +10752,7 @@ const tools = (() => {
         if (type.questions.length >= 5) return reply(i, no(t("5 questions au maximum (limite de Discord).", "5 questions at most (Discord's limit).")));
         const text = String(i.options.getString("texte") || "").trim();
         if (!text) return reply(i, no(t("Écris la question dans l'option `texte`.", "Write the question in the `texte` option.")));
-        type.questions.push({ label: text.slice(0, 45), required: i.options.getBoolean("obligatoire") !== false, long: Boolean(i.options.getBoolean("longue")) });
+        type.questions.push({ label: text.slice(0, 100), required: i.options.getBoolean("obligatoire") !== false, long: Boolean(i.options.getBoolean("longue")) });
       }
       save(true);
       return reply(i, ok(t(`Questions de **${type.name}** :\n${type.questions.map((q, k) => `**${k + 1}.** ${q.label}${q.required === false ? " *(facultative)*" : ""}${q.long ? " *(longue)*" : ""}`).join("\n") || "*aucune : le ticket s'ouvre directement*"}`, `Questions of **${type.name}**:\n${type.questions.map((q, k) => `**${k + 1}.** ${q.label}`).join("\n") || "*none*"}`)));
@@ -11562,7 +11574,7 @@ const tools = (() => {
     const why = rcCheck(i.member, pos);
     if (why) return reply(i, no(why));
     const modal = new ModalBuilder().setCustomId(`rc:m:${pos.id}`).setTitle(`${pos.emoji} ${t("Candidature", "Application")} ${pos.name}`.slice(0, 45));
-    pos.questions.slice(0, 5).forEach((q, k) => modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(`q${k}`).setLabel(String(q.label).slice(0, 45)).setStyle(q.long ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(q.required !== false).setMaxLength(q.long ? 1000 : 200))));
+    pos.questions.slice(0, 5).forEach((q, k) => modal.addComponents(new ActionRowBuilder().addComponents(qInput(q, k))));
     if (!pos.questions.length) modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("q0").setLabel(t("Pourquoi toi ?", "Why you?")).setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000)));
     return i.showModal(modal);
   }
@@ -11861,13 +11873,13 @@ const tools = (() => {
         const n = i.options.getInteger("numero");
         if (!n || n > pos.questions.length) return reply(i, no(t("Mets le `numero` de la question à changer.", "Give the `numero` of the question.")));
         const q = pos.questions[n - 1];
-        if (s("texte")) q.label = s("texte").slice(0, 45);
+        if (s("texte")) q.label = s("texte").slice(0, 100);
         if (i.options.getBoolean("longue") !== null) q.long = i.options.getBoolean("longue");
         if (i.options.getBoolean("obligatoire") !== null) q.required = i.options.getBoolean("obligatoire");
       } else {
         if (pos.questions.length >= 5) return reply(i, no(t("5 questions au maximum (limite de Discord). Retires-en une d'abord.", "5 questions at most.")));
         if (!s("texte")) return reply(i, no(t("Écris la question dans `texte`.", "Write the question in `texte`.")));
-        pos.questions.push({ label: s("texte").slice(0, 45), long: Boolean(i.options.getBoolean("longue")), required: i.options.getBoolean("obligatoire") !== false });
+        pos.questions.push({ label: s("texte").slice(0, 100), long: Boolean(i.options.getBoolean("longue")), required: i.options.getBoolean("obligatoire") !== false });
       }
       save(true);
       return reply(i, ok(t(`Questions de **${pos.name}** :\n${pos.questions.map((q, k) => `**${k + 1}.** ${q.label}${q.long ? " *(longue)*" : ""}${q.required === false ? " *(facultative)*" : ""}`).join("\n") || "*aucune*"}`, "Questions saved.")));
