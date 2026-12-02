@@ -4447,7 +4447,7 @@ const tools = (() => {
   const ON = !/^(off|no|false|0)$/i.test(String(process.env.TOOLS || "on").trim());
   // the middleman (tickets LTC / PayPal, vouches, stats): off unless MIDDLEMAN=on in the .env
   const MM_ON = /^(on|yes|true|1)$/i.test(String(process.env.MIDDLEMAN || "off").trim());
-  const MM_ONLY = new Set(["vouch", "vouchadmin", "mmstats"]);
+  const MM_ONLY = new Set(["mmstats"]);
   const FR = String(process.env.TOOLS_LANG || "fr").trim().toLowerCase() !== "en";
   const t = (fr, en) => (FR ? fr : en);
   const ephemeral = MessageFlags.Ephemeral;
@@ -5283,12 +5283,15 @@ const tools = (() => {
           .addSubcommand((s) => s.setName("reset").setDescription(t("Effacer tous les vouches d'un membre (staff)", "Clear all of a member's vouches (staff)")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)))
       ),
       strOpt(cmd("suggest", t("Proposer une idée", "Suggest an idea")), "idee", t("Ton idée", "Your idea"), true, 900),
-      cmd("vouch", t("Laisser un vouch (avis) à un middleman après un trade", "Leave a vouch (review) for a middleman after a trade"))
-        .addUserOption((o) => o.setName("membre").setDescription(t("Le middleman que tu vouch", "The middleman you vouch for")).setRequired(true))
+      cmd("vouch", MM_ON ? t("Laisser un vouch (avis) à un middleman après un trade", "Leave a vouch (review) for a middleman after a trade") : t("Laisser un vouch (avis) après un achat ou un service", "Leave a vouch (review) after a purchase or a service"))
+        .addUserOption((o) => o.setName("membre").setDescription(MM_ON ? t("Le middleman que tu vouch", "The middleman you vouch for") : t("Le membre que tu vouch (vendeur, staff…)", "The member you vouch for")).setRequired(true))
         .addIntegerOption((o) => o.setName("note").setDescription(t("Ta note de 1 à 5 étoiles", "Your rating, 1 to 5 stars")).setRequired(true).addChoices(...[5, 4, 3, 2, 1].map((n) => ({ name: `${"⭐".repeat(n)} (${n}/5)`, value: n }))))
-        .addStringOption((o) => o.setName("objet").setDescription(t("Ce qui a été trade, ou le service (ex : Middleman, Graphisme, Échange…)", "What was traded, or the service (e.g. Middleman, Design, Exchange…)")).setRequired(true).setMinLength(2).setMaxLength(100))
+        .addStringOption((o) => o.setName("objet").setDescription(MM_ON ? t("Ce qui a été trade, ou le service (ex : Middleman, Graphisme, Échange…)", "What was traded, or the service (e.g. Middleman, Design, Exchange…)") : t("Ce que tu as acheté, ou le service (ex : Compte, Graphisme…)", "What you bought, or the service (e.g. Account, Design…)")).setRequired(true).setMinLength(2).setMaxLength(100))
         .addStringOption((o) => o.setName("commentaire").setDescription(t("Ce qui s'est passé (ex : rapide et fiable)", "What happened (e.g. fast and reliable)")).setRequired(true).setMinLength(3).setMaxLength(500)),
 
+      cmd("vouches", t("Voir les vouches d'un membre ou le top vouches", "See a member's vouches or the top vouches"))
+        .addSubcommand((s) => s.setName("voir").setDescription(t("Les vouches d'un membre", "A member's vouches")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre (vide = toi)", "The member (empty = you)"))))
+        .addSubcommand((s) => s.setName("top").setDescription(t("Le classement des vouches", "The vouch ranking"))),
       D(P.ManageGuild, cmd("suggestions", t("Salon des suggestions (celui-ci)", "Suggestions channel (this one)"))),
       strOpt(cmd("8ball", t("Boule magique, ou sans question : un quiz à image qui rapporte de l'XP", "Magic 8-ball, or with no question: a picture quiz that wins XP")), "question", t("Ta question (vide = lancer un quiz)", "Your question (empty = start a quiz)"), false, 200),
       D(
@@ -5616,7 +5619,7 @@ const tools = (() => {
     }
     return out.filter((c) => !MM_ONLY.has(c.name));
   }
-  const NAMES = new Set(["rank", "leaderboard", "levels", "xp", "ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "clearwarns", "clear", "welcome", "rolepanel", "poll", "giveaway", "suggest", "suggestions", "8ball", "coinflip", "dice", "avatar", "userinfo", "serverinfo", "ping", "help", "logs", "security", "setup", "quiz", "autoquiz", "lock", "unlock", "ticketpanel", "apps", "vouch", "vouchadmin", "vocadmin", "antilink", "antispam", "traduction", "reglement", "scam", "scamcheck", "tickets", "commandsonly", "antibadwords", "mmstats", "coins", "ecoadmin", "morpion", "puissance4", "emoji", "supporter", "dashboard", "pingroles", "salons", "fonds", "theme", "comptage", "compteurs", "invites", "ticket", "musique", "backup", "casino"]);
+  const NAMES = new Set(["rank", "leaderboard", "levels", "xp", "ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "clearwarns", "clear", "welcome", "rolepanel", "poll", "giveaway", "suggest", "suggestions", "8ball", "coinflip", "dice", "avatar", "userinfo", "serverinfo", "ping", "help", "logs", "security", "setup", "quiz", "autoquiz", "lock", "unlock", "ticketpanel", "apps", "vouch", "vouchadmin", "vocadmin", "antilink", "antispam", "traduction", "reglement", "scam", "scamcheck", "tickets", "commandsonly", "antibadwords", "mmstats", "coins", "ecoadmin", "morpion", "puissance4", "emoji", "supporter", "dashboard", "pingroles", "salons", "fonds", "theme", "comptage", "compteurs", "invites", "ticket", "musique", "backup", "casino", "vouches"]);
 
   /* ---------- command handlers ---------- */
   const H = {};
@@ -6557,9 +6560,9 @@ const tools = (() => {
     if (target.bot) return reply(i, no(t("On ne vouch pas un bot.", "You cannot vouch for a bot.")));
     // only middlemen can be vouched
     const allowed = vouchRoles(i.guild);
-    if (!allowed.length) return reply(i, no(t("Aucun rôle middleman trouvé (aucun rôle avec « MM » dans son nom) : un admin doit faire `/vouchadmin role`.", "No middleman role found (no role with \"MM\" in its name): an admin must use `/vouchadmin role`.")));
+    if (!allowed.length && MM_ON) return reply(i, no(t("Aucun rôle middleman trouvé (aucun rôle avec « MM » dans son nom) : un admin doit faire `/vouchadmin role`.", "No middleman role found (no role with \"MM\" in its name): an admin must use `/vouchadmin role`.")));
     const targetMember = i.options.getMember?.("membre") || (await Promise.resolve(i.guild.members.fetch(target.id)).catch(() => null));
-    if (!allowed.some((id) => targetMember?.roles?.cache?.has?.(id))) return reply(i, no(t(`Tu ne peux vouch que les **middlemen**. <@${target.id}> n'en est pas un.`, `You can only vouch **middlemen**. <@${target.id}> is not one.`)));
+    if (allowed.length && !allowed.some((id) => targetMember?.roles?.cache?.has?.(id))) return reply(i, no(MM_ON ? t(`Tu ne peux vouch que les **middlemen**. <@${target.id}> n'en est pas un.`, `You can only vouch **middlemen**.`) : t(`<@${target.id}> ne peut pas recevoir de vouch : seuls ${allowed.map((id) => `<@&${id}>`).join(", ")} peuvent en recevoir.`, `You can only vouch **middlemen**. <@${target.id}> is not one.`)));
     if (!(note >= 1 && note <= 5)) return reply(i, no(t("La note va de 1 à 5.", "The rating goes from 1 to 5.")));
     if (text.length < 3) return reply(i, no(t("Écris un vrai commentaire (3 caractères minimum).", "Write a real comment (3 characters minimum).")));
     if (item.length < 2) return reply(i, no(t("Écris l'objet trade ou le service (ex : Middleman, Graphisme).", "Write the traded item or the service (e.g. Middleman, Design).")));
@@ -6598,6 +6601,25 @@ const tools = (() => {
     if (channel.id === vouchChannelId()) await postSticky(channel).catch(() => {});
     await log(i.guild, `⭐ **Vouch #${n}**  ·  <@${i.user.id}> ➜ <@${target.id}>  ·  ${note}/5`, 0xf1c40f);
     return reply(i, ok(channel.id === i.channelId ? t(`Vouch #${n} envoyé pour <@${target.id}> !`, `Vouch #${n} sent for <@${target.id}>!`) : t(`Vouch #${n} envoyé pour <@${target.id}> dans <#${channel.id}> !`, `Vouch #${n} sent for <@${target.id}> in <#${channel.id}>!`)));
+  };
+  /* /vouches: someone's vouches, or the ranking */
+  H.vouches = async (i) => {
+    const sub = i.options.getSubcommand();
+    if (sub === "top") {
+      await i.deferReply();
+      return i.editReply(await vouchPanelBody(i.guild));
+    }
+    const user = i.options.getUser("membre") || i.user;
+    const list = db.vouches[user.id] || [];
+    const st = vouchStats(user.id);
+    const rank = vouchRanking().findIndex((r) => r.id === user.id) + 1;
+    const last = list.slice(-5).reverse().map((v) => `**#${v.n}** ${stars(v.stars)} · <@${v.from}> · *${String(v.item || "").slice(0, 40)}*\n> ${String(v.text || "").slice(0, 120)}`);
+    const e = embed(0xf1c40f)
+      .setAuthor({ name: user.username, iconURL: user.displayAvatarURL?.() || undefined })
+      .setTitle(t("⭐  Vouches", "⭐  Vouches"))
+      .setDescription(list.length ? last.join("\n\n") : t(`<@${user.id}> n'a pas encore de vouch.`, `<@${user.id}> has no vouch yet.`))
+      .addFields({ name: "Total", value: `**${st.count}**`, inline: true }, { name: t("Moyenne", "Average"), value: st.count ? `**${st.avg.toFixed(1)}/5**` : "—", inline: true }, { name: t("Classement", "Rank"), value: rank ? `**#${rank}**` : "—", inline: true });
+    return i.reply({ embeds: [e], allowedMentions: { parse: [] } });
   };
   /* ---------- the vouch ranking panel: never reset, kept up to date in the background ---------- */
   /* Everyone ranked by all the vouches they ever got (then by average). */
@@ -6657,7 +6679,7 @@ const tools = (() => {
   const stickyTimers = new Map();
   /* A discreet reminder: one small grey line, no ping, no notification. */
   const stickyBody = () => ({
-    content: t("-# ⭐ Pour vouch un **middleman**, utilise **`/vouch`** · middleman · note · objet · commentaire", "-# ⭐ To leave a vouch, use **`/vouch`** · member · rating · item · comment"),
+    content: t(`-# ⭐ Pour laisser un vouch, utilise **\`/vouch\`** · ${MM_ON ? "middleman" : "membre"} · note · objet · commentaire`, "-# ⭐ To leave a vouch, use **`/vouch`** · member · rating · item · comment"),
     flags: MessageFlags.SuppressNotifications,
     allowedMentions: { parse: [] },
   });
@@ -6705,7 +6727,7 @@ const tools = (() => {
   /* Every role with "MM" in its name is a middleman role automatically (ECHO MM, GHOST MM...), unless removed with /vouchadmin role. */
   const MM_NAME = /(^|[^a-z0-9])mm([^a-z0-9]|$)|middle\s*man/i;
   const autoMmRoles = (guild) => [...(guild?.roles?.cache?.values?.() || [])].filter((r) => r && !r.managed && r.id !== guild.roles.everyone?.id && MM_NAME.test(String(r.name || ""))).map((r) => r.id);
-  const vouchRoles = (guild) => [...new Set([...db.cfg.vouch.roles, db.cfg.apps.mmRoleId, ...db.cfg.cross.cats.flatMap((x) => x.roles || []), ...autoMmRoles(guild)].filter((id) => id && !db.cfg.vouch.excluded.includes(id)))];
+  const vouchRoles = (guild) => (!MM_ON ? db.cfg.vouch.roles.filter((id) => id && !db.cfg.vouch.excluded.includes(id) && guild?.roles?.cache?.get?.(id)) : [...new Set([...db.cfg.vouch.roles, db.cfg.apps.mmRoleId, ...db.cfg.cross.cats.flatMap((x) => x.roles || []), ...autoMmRoles(guild)].filter((id) => id && !db.cfg.vouch.excluded.includes(id)))]);
 
   H.vouchadmin = async (i) => {
     const sub = i.options.getSubcommand();
@@ -6727,6 +6749,7 @@ const tools = (() => {
     }
     if (sub === "roles") {
       const list = vouchRoles(i.guild);
+      if (!MM_ON) return reply(i, ok(list.length ? t(`⭐ Seuls ces rôles peuvent recevoir des vouches : ${list.map((id) => `<@&${id}>`).join(" ")}\n-# \`/vouchadmin role\` en ajoute ou en retire. Sans rôle, tout le monde peut en recevoir.`, `⭐ Can receive vouches: ${list.map((id) => `<@&${id}>`).join(" ")}`) : t("⭐ **Tout le monde** peut recevoir des vouches. Pour les réserver à certains rôles (vendeurs, staff…), fais `/vouchadmin role`.", "⭐ Everyone can receive vouches.")));
       return reply(i, list.length ? t(`⭐ Peuvent recevoir des vouches : ${list.map((id) => `<@&${id}>`).join(" ")}\n-# Ajoutés automatiquement : les rôles avec « MM » dans leur nom, le rôle de \`/apps mmrole\` et ceux de \`/crosstrade\`. \`/vouchadmin role\` en retire ou en ajoute.`, `⭐ Can receive vouches: ${list.map((id) => `<@&${id}>`).join(" ")}`) : no(t("Aucun rôle : fais `/vouchadmin role`.", "No role: use `/vouchadmin role`.")));
     }
     if (sub === "panel") {
@@ -7350,12 +7373,7 @@ const tools = (() => {
       [t("📈 Niveaux", "📈 Levels"), "`/rank` `/leaderboard` `/quiz`"],
       [t("📈 Niveaux (staff)", "📈 Levels (staff)"), "`/levels` `/xp` `/autoquiz`", P.ManageGuild],
       [t("🛡️ Sécurité", "🛡️ Safety"), MM_ON ? "`/scamcheck` `/mmstats`" : "`/scamcheck`"],
-      ...(MM_ON
-        ? [
-            [t("⭐ Vouches", "⭐ Vouches"), t("`/vouch` · le classement est dans le panel Top vouches", "`/vouch` · the ranking is in the Top vouches panel")],
-            [t("⭐ Vouches (staff)", "⭐ Vouches (staff)"), "`/vouchadmin panel` `/vouchadmin salon` `/vouchadmin retirer` `/vouchadmin reset`", P.ManageGuild],
-          ]
-        : []),
+      [t("⭐ Vouches (staff)", "⭐ Vouches (staff)"), "`/vouchadmin panel` `/vouchadmin salon` `/vouchadmin role` `/vouchadmin retirer` `/vouchadmin reset`", P.ManageGuild],
       [t("🖥️ Panneau d'administration", "🖥️ Admin dashboard"), "`/dashboard`", P.Administrator],
       [t("🎨 Couleurs des images", "🎨 Picture colours"), "`/theme`", P.ManageGuild],
       [t("🎨 Fonds des images", "🎨 Picture backgrounds"), "`/fonds mettre` `/fonds retirer` `/fonds apercu` `/fonds voir` · `/welcome style` `/welcome fond`", P.ManageGuild],
@@ -7365,6 +7383,7 @@ const tools = (() => {
       [t("🎨 Emojis (staff)", "🎨 Emojis (staff)"), "`/emoji pack` `/emoji texte`", P.ManageGuildExpressions],
       [t("💰 Économie", "💰 Economy"), "`/coins solde` `/coins daily` `/coins payer` `/coins top` `/coins boutique` `/coins acheter`"],
       [t("🎮 Jeux", "🎮 Games"), "`/morpion` `/puissance4` `/invites`"],
+      [t("⭐ Vouches", "⭐ Vouches"), "`/vouch` `/vouches voir` `/vouches top`"],
       [t("🎰 Casino", "🎰 Casino"), "`/casino slots` `/casino pileouface` `/casino des` `/casino roulette`"],
       [t("🎵 Musique", "🎵 Music"), "`/musique jouer` `/musique pause` `/musique passer` `/musique volume` `/musique file` `/musique stop`"],
       [t("🎉 Fun et outils", "🎉 Fun and tools"), "`/poll` `/suggest` `/8ball` `/coinflip` `/dice` `/avatar` `/userinfo` `/serverinfo` `/ping`"],
