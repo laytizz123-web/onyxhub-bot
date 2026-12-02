@@ -4498,6 +4498,7 @@ const tools = (() => {
       music: { volume: 60 }, // /musique
       backup: { channelId: "", everyH: 24, lastAt: 0 }, // /backup auto
       memberBackup: { roleId: "", title: "", text: "" }, // /backup membres-panel
+      casino: { roleId: "", categoryId: "", channels: {}, minBet: 10, maxBet: 5000 }, // /casino (server coins only)
       ticketsys: { seeded: false, types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
       commandsOnly: { channels: [] },
       eco: { shop: [], perMessage: 2, dailyMin: 100, dailyMax: 200 },
@@ -4584,6 +4585,7 @@ const tools = (() => {
     if (!Number.isFinite(next.vouchN)) next.vouchN = 0;
     if (!Number.isFinite(next.tkN)) next.tkN = 0;
     delete next.cfg.music.radios; // the radios were removed
+    if (!next.cfg.casino.channels || typeof next.cfg.casino.channels !== "object" || Array.isArray(next.cfg.casino.channels)) next.cfg.casino.channels = {};
     if (!Number.isFinite(next.cfg.music.volume)) next.cfg.music.volume = 60;
     {
       const ts = next.cfg.ticketsys;
@@ -5311,6 +5313,18 @@ const tools = (() => {
       userOpt(cmd("userinfo", t("Infos sur un membre", "Member info")), false),
       cmd("serverinfo", t("Infos sur le serveur", "Server info")),
       cmd("ping", t("Latence du bot", "Bot latency")),
+      // casino: an access role, its channels, games with the server's coins
+      (() => {
+        const mise = (o) => o.setName("mise").setDescription(t("Combien de pièces tu mises", "How many coins you bet")).setRequired(true).setMinValue(1);
+        return cmd("casino", t("Casino avec les pièces du serveur : accès, jeux, panel", "Casino with the server's coins"))
+          .addSubcommand((s) => s.setName("slots").setDescription(t("🎰 Machine à sous", "🎰 Slots")).addIntegerOption(mise))
+          .addSubcommand((s) => s.setName("pileouface").setDescription(t("🪙 Pile ou face (×2)", "🪙 Heads or tails")).addIntegerOption(mise).addStringOption((o) => o.setName("choix").setDescription(t("Pile ou face", "Heads or tails")).setRequired(true).addChoices({ name: "pile", value: "pile" }, { name: "face", value: "face" })))
+          .addSubcommand((s) => s.setName("des").setDescription(t("🎲 Dés contre le casino (×2)", "🎲 Dice against the casino")).addIntegerOption(mise))
+          .addSubcommand((s) => s.setName("roulette").setDescription(t("🎡 Roulette (couleur ×2, numéro ×36)", "🎡 Roulette")).addIntegerOption(mise).addStringOption((o) => o.setName("pari").setDescription(t("Sur quoi tu paries", "Your bet")).setRequired(true).addChoices({ name: t("🔴 rouge", "🔴 red"), value: "rouge" }, { name: t("⚫ noir", "⚫ black"), value: "noir" }, { name: t("pair", "even"), value: "pair" }, { name: t("impair", "odd"), value: "impair" }, { name: t("un numéro (×36)", "a number (×36)"), value: "numero" })).addIntegerOption((o) => o.setName("numero").setDescription(t("Le numéro (0 à 36) si tu paries sur un numéro", "The number")).setMinValue(0).setMaxValue(36)))
+          .addSubcommand((s) => s.setName("setup").setDescription(t("Créer le rôle, la catégorie, les salons et poster le panel", "Make the role, category, channels and post the panel")).addChannelOption((o) => o.setName("salon").setDescription(t("Où poster le panel (vide = ici)", "Where to post the panel")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
+          .addSubcommand((s) => s.setName("panel").setDescription(t("Reposter le panel d'accès", "Post the access panel again")).addChannelOption((o) => o.setName("salon").setDescription(t("Où (vide = ici)", "Where")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
+          .addSubcommand((s) => s.setName("reglages").setDescription(t("Mise minimum et maximum", "Minimum and maximum bet")).addIntegerOption((o) => o.setName("mise_min").setDescription(t("Mise minimum", "Minimum bet")).setMinValue(1)).addIntegerOption((o) => o.setName("mise_max").setDescription(t("Mise maximum", "Maximum bet")).setMinValue(1)));
+      })(),
       cmd("help", t("Liste des commandes", "Command list")),
       // music: everyone in the voice channel controls it
       cmd("musique", t("Musique dans le vocal : fichiers et liens audio", "Music in the voice channel: audio files and links"))
@@ -5602,7 +5616,7 @@ const tools = (() => {
     }
     return out.filter((c) => !MM_ONLY.has(c.name));
   }
-  const NAMES = new Set(["rank", "leaderboard", "levels", "xp", "ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "clearwarns", "clear", "welcome", "rolepanel", "poll", "giveaway", "suggest", "suggestions", "8ball", "coinflip", "dice", "avatar", "userinfo", "serverinfo", "ping", "help", "logs", "security", "setup", "quiz", "autoquiz", "lock", "unlock", "ticketpanel", "apps", "vouch", "vouchadmin", "vocadmin", "antilink", "antispam", "traduction", "reglement", "scam", "scamcheck", "tickets", "commandsonly", "antibadwords", "mmstats", "coins", "ecoadmin", "morpion", "puissance4", "emoji", "supporter", "dashboard", "pingroles", "salons", "fonds", "theme", "comptage", "compteurs", "invites", "ticket", "musique", "backup"]);
+  const NAMES = new Set(["rank", "leaderboard", "levels", "xp", "ban", "unban", "kick", "timeout", "untimeout", "warn", "warnings", "clearwarns", "clear", "welcome", "rolepanel", "poll", "giveaway", "suggest", "suggestions", "8ball", "coinflip", "dice", "avatar", "userinfo", "serverinfo", "ping", "help", "logs", "security", "setup", "quiz", "autoquiz", "lock", "unlock", "ticketpanel", "apps", "vouch", "vouchadmin", "vocadmin", "antilink", "antispam", "traduction", "reglement", "scam", "scamcheck", "tickets", "commandsonly", "antibadwords", "mmstats", "coins", "ecoadmin", "morpion", "puissance4", "emoji", "supporter", "dashboard", "pingroles", "salons", "fonds", "theme", "comptage", "compteurs", "invites", "ticket", "musique", "backup", "casino"]);
 
   /* ---------- command handlers ---------- */
   const H = {};
@@ -7351,6 +7365,7 @@ const tools = (() => {
       [t("🎨 Emojis (staff)", "🎨 Emojis (staff)"), "`/emoji pack` `/emoji texte`", P.ManageGuildExpressions],
       [t("💰 Économie", "💰 Economy"), "`/coins solde` `/coins daily` `/coins payer` `/coins top` `/coins boutique` `/coins acheter`"],
       [t("🎮 Jeux", "🎮 Games"), "`/morpion` `/puissance4` `/invites`"],
+      [t("🎰 Casino", "🎰 Casino"), "`/casino slots` `/casino pileouface` `/casino des` `/casino roulette`"],
       [t("🎵 Musique", "🎵 Music"), "`/musique jouer` `/musique pause` `/musique passer` `/musique volume` `/musique file` `/musique stop`"],
       [t("🎉 Fun et outils", "🎉 Fun and tools"), "`/poll` `/suggest` `/8ball` `/coinflip` `/dice` `/avatar` `/userinfo` `/serverinfo` `/ping`"],
       [t("🔊 Ton vocal", "🔊 Your voice channel"), t("Rejoins « ➕ Créer ton vocal » : les boutons pour le gérer sont dans le chat du vocal", "Join \"➕ Create your voice\": the buttons to manage it are in the room's chat")],
@@ -11157,6 +11172,150 @@ const tools = (() => {
     }
   };
 
+  /* ---------- /casino: an access button (role "Accès Casino"), its own category, and games played with the server's coins (no real money) ---------- */
+  const CS = () => db.cfg.casino;
+  const CASINO_CHANNELS = () => [
+    ["rules", t("📜・règles-casino", "📜・casino-rules"), true],
+    ["games", t("🎰・jeux", "🎰・games"), false],
+    ["wins", t("🏆・gros-gains", "🏆・big-wins"), true],
+    ["chat", t("💬・casino-chat", "💬・casino-chat"), false],
+  ];
+  function casinoPanelBody() {
+    const e = embed(0xf1c40f)
+      .setTitle(t("🎰  CASINO AZARI", "🎰  AZARI CASINO"))
+      .setDescription(t("Clique sur le bouton pour **entrer au casino** : tu reçois le rôle **Accès Casino** et les salons du casino apparaissent.\n\n🎰 Machine à sous · 🪙 Pile ou face · 🎲 Dés · 🎡 Roulette\n\nOn joue avec les **pièces du serveur** (`/coins`), jamais avec de l'argent réel.\nReclique pour sortir du casino.", "Press the button to enter the casino: you get the Casino Access role and the casino channels appear."));
+    return { embeds: [e], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("cs:enter").setLabel(t("Entrer au casino", "Enter the casino")).setEmoji("🎰").setStyle(ButtonStyle.Success))] };
+  }
+  async function casinoEnter(i) {
+    const role = CS().roleId && i.guild.roles.cache.get(CS().roleId);
+    if (!role) return reply(i, no(t("Le casino n'est pas installé. Préviens le staff (`/casino setup`).", "The casino is not set up.")));
+    if (i.member.roles.cache.has(role.id)) {
+      await i.member.roles.remove(role.id, "casino: left").catch(() => {});
+      return reply(i, ok(t("🚪 Tu es sorti du casino. Reclique pour revenir.", "🚪 You left the casino.")));
+    }
+    if (!(await Promise.resolve(i.member.roles.add(role.id, "casino: entered")).then(() => true).catch(() => false))) return reply(i, no(t("Je n'ai pas pu te donner le rôle (mon rôle doit être au-dessus de « Accès Casino »).", "I could not give you the role.")));
+    const games = CS().channels.games;
+    return reply(i, ok(t(`🎰 Bienvenue au casino ! ${games ? `Joue dans <#${games}> avec \`/casino\`.` : ""} Tu as **${fmtCoins(coinsOf(i.user.id))}**.`, "🎰 Welcome to the casino!")));
+  }
+  /* a game can be played by the people who have the role, in the casino's channels */
+  function casinoGate(i, bet) {
+    const cfg = CS();
+    if (!cfg.roleId) return t("Le casino n'est pas installé (`/casino setup`).", "The casino is not set up.");
+    if (!i.member.roles.cache.has(cfg.roleId)) return t("Entre d'abord au casino avec le bouton 🎰 du panel.", "Enter the casino first with the 🎰 button.");
+    if (cfg.categoryId && i.channel?.parentId !== cfg.categoryId) return t(`On joue seulement dans les salons du casino${cfg.channels.games ? ` (<#${cfg.channels.games}>)` : ""}.`, "Play in the casino channels only.");
+    if (bet < cfg.minBet || bet > cfg.maxBet) return t(`La mise doit être entre **${fmtCoins(cfg.minBet)}** et **${fmtCoins(cfg.maxBet)}**.`, `The bet must be between ${cfg.minBet} and ${cfg.maxBet}.`);
+    if (coinsOf(i.user.id) < bet) return t(`Tu n'as que **${fmtCoins(coinsOf(i.user.id))}**. Gagne des pièces en parlant ou avec \`/coins daily\`.`, "Not enough coins.");
+    return "";
+  }
+  const csPick = (weights) => {
+    let r = Math.random() * weights.reduce((a, [, w]) => a + w, 0);
+    for (const [v, w] of weights) if ((r -= w) < 0) return v;
+    return weights[0][0];
+  };
+  const CS_SLOTS = [["🍒", 30, 5], ["🍋", 25, 8], ["🔔", 20, 10], ["⭐", 13, 15], ["💎", 8, 25], ["7️⃣", 4, 50]];
+  const CS_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+  function casinoPlay(game, opts) {
+    if (game === "slots") {
+      const reels = [0, 1, 2].map(() => csPick(CS_SLOTS.map(([s, w]) => [s, w])));
+      const three = reels[0] === reels[1] && reels[1] === reels[2];
+      const two = !three && (reels[0] === reels[1] || reels[1] === reels[2] || reels[0] === reels[2]);
+      const mult = three ? CS_SLOTS.find(([s]) => s === reels[0])[2] : two ? 1.2 : 0;
+      return { mult, show: `**[ ${reels.join(" | ")} ]**`, line: three ? t(`TRIPLE ${reels[0]} ! ×${mult}`, `TRIPLE ×${mult}`) : two ? t("Une paire : ×1,2", "A pair: ×1.2") : t("Rien cette fois…", "Nothing this time…") };
+    }
+    if (game === "pileouface") {
+      const side = Math.random() < 0.48 ? opts.choix : opts.choix === "pile" ? "face" : "pile";
+      const win = side === opts.choix;
+      return { mult: win ? 2 : 0, show: `🪙 **${side.toUpperCase()}**`, line: win ? t("Gagné ! ×2", "Won! ×2") : t("Perdu…", "Lost…") };
+    }
+    if (game === "des") {
+      const me = 1 + Math.floor(Math.random() * 6), bot = 1 + Math.floor(Math.random() * 6);
+      const mult = me > bot ? 2 : me === bot ? 1 : 0;
+      return { mult, show: t(`🎲 Toi **${me}**  ·  🎲 Casino **${bot}**`, `🎲 You ${me} · Casino ${bot}`), line: mult === 2 ? t("Gagné ! ×2", "Won! ×2") : mult === 1 ? t("Égalité : mise rendue", "Tie: bet back") : t("Perdu…", "Lost…") };
+    }
+    // roulette
+    const n = Math.floor(Math.random() * 37);
+    const colour = n === 0 ? "🟢" : CS_RED.has(n) ? "🔴" : "⚫";
+    const p = opts.pari;
+    const win = p === "numero" ? n === opts.numero : n !== 0 && ((p === "rouge" && CS_RED.has(n)) || (p === "noir" && !CS_RED.has(n)) || (p === "pair" && n % 2 === 0) || (p === "impair" && n % 2 === 1));
+    const mult = win ? (p === "numero" ? 36 : 2) : 0;
+    return { mult, show: `🎡 ${colour} **${n}**`, line: win ? t(`Gagné ! ×${mult}`, `Won! ×${mult}`) : t("Perdu…", "Lost…") };
+  }
+  const CS_GAME_NAMES = { slots: t("🎰 Machine à sous", "🎰 Slots"), pileouface: t("🪙 Pile ou face", "🪙 Heads or tails"), des: t("🎲 Dés", "🎲 Dice"), roulette: t("🎡 Roulette", "🎡 Roulette") };
+  async function makeCasino(guild) {
+    const cfg = CS();
+    let role = cfg.roleId && (await Promise.resolve(guild.roles.fetch?.(cfg.roleId)).catch(() => null));
+    if (!role) role = await guild.roles.create({ name: "🎰 Accès Casino", colors: { primaryColor: 0xf1c40f }, reason: "casino" }).catch(() => null);
+    if (!role) return { error: t("Je n'ai pas pu créer le rôle (il me faut « Gérer les rôles »).", "I could not make the role.") };
+    cfg.roleId = role.id;
+    const me = guild.members?.me?.id;
+    const hidden = [{ id: guild.id, deny: [P.ViewChannel] }, { id: role.id, allow: [P.ViewChannel, P.ReadMessageHistory] }, ...(me ? [{ id: me, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.ManageChannels] }] : [])];
+    let cat = cfg.categoryId && guild.channels.cache.get(cfg.categoryId);
+    if (!cat) cat = await guild.channels.create({ name: t("🎰 CASINO", "🎰 CASINO"), type: ChannelType.GuildCategory, permissionOverwrites: hidden, reason: "casino" }).catch(() => null);
+    if (!cat) return { error: t("Je n'ai pas pu créer la catégorie (il me faut « Gérer les salons »).", "I could not make the category.") };
+    cfg.categoryId = cat.id;
+    let made = 0;
+    for (const [key, name, readOnly] of CASINO_CHANNELS()) {
+      if (cfg.channels[key] && guild.channels.cache.get(cfg.channels[key])) continue;
+      const ow = hidden.map((o) => (o.id === role.id ? { id: role.id, allow: readOnly ? [P.ViewChannel, P.ReadMessageHistory] : [P.ViewChannel, P.ReadMessageHistory, P.SendMessages], deny: readOnly ? [P.SendMessages] : [] } : o));
+      const ch = await guild.channels.create({ name, type: ChannelType.GuildText, parent: cat.id, permissionOverwrites: ow, reason: "casino" }).catch(() => null);
+      if (!ch) continue;
+      cfg.channels[key] = ch.id;
+      made++;
+      if (key === "rules")
+        await ch
+          .send({ embeds: [embed(0xf1c40f).setTitle(t("📜  Règles du casino", "📜  Casino rules")).setDescription(t(`• On joue avec les **pièces du serveur** (\`/coins\`), **jamais d'argent réel**.\n• Mise entre **${fmtCoins(cfg.minBet)}** et **${fmtCoins(cfg.maxBet)}**.\n• Les jeux : \`/casino slots\`, \`/casino pileouface\`, \`/casino des\`, \`/casino roulette\`.\n• Les gros gains (×5 et plus) sont affichés dans <#${cfg.channels.wins || ch.id}>.\n• Joue pour le fun : si tu perds tout, \`/coins daily\` t'en redonne.`, "Play with the server's coins only, never real money."))] })
+          .catch(() => {});
+    }
+    save(true);
+    return { role, cat, made };
+  }
+  H.casino = async (i) => {
+    const sub = i.options.getSubcommand();
+    const cfg = CS();
+    if (["setup", "panel", "reglages"].includes(sub)) {
+      if (need_perm(i, P.ManageGuild)) return;
+      if (sub === "reglages") {
+        const min = i.options.getInteger("mise_min"), max = i.options.getInteger("mise_max");
+        if (min !== null) cfg.minBet = min;
+        if (max !== null) cfg.maxBet = max;
+        if (cfg.maxBet < cfg.minBet) cfg.maxBet = cfg.minBet;
+        save(true);
+        return reply(i, ok(t(`Mises : de **${fmtCoins(cfg.minBet)}** à **${fmtCoins(cfg.maxBet)}**.`, `Bets: ${cfg.minBet} to ${cfg.maxBet}.`)));
+      }
+      await i.deferReply({ flags: ephemeral });
+      let note = "";
+      if (sub === "setup") {
+        const r = await makeCasino(i.guild);
+        if (r.error) return i.editReply(no(r.error));
+        note = t(`Rôle ${r.role}, catégorie **${r.cat.name}** et ${r.made} salon(s) créés (visibles seulement avec le rôle).\n`, `Role, category and ${r.made} channel(s) made.\n`);
+      }
+      if (!cfg.roleId) return i.editReply(no(t("Fais d'abord `/casino setup`.", "Use `/casino setup` first.")));
+      const channel = i.options.getChannel("salon") || i.channel;
+      const m = await Promise.resolve(channel?.send?.(casinoPanelBody())).catch(() => null);
+      return i.editReply({ content: m ? ok(`${note}${t(`Panel posté dans ${channel} : en cliquant, les membres reçoivent le rôle et voient le casino.`, `Panel posted in ${channel}.`)}`) : no(`${note}${t("Je n'ai pas pu poster le panel dans ce salon.", "I could not post the panel.")}`), allowedMentions: { parse: [] } });
+    }
+    // the games
+    const bet = i.options.getInteger("mise");
+    const gate = casinoGate(i, bet);
+    if (gate) return reply(i, no(gate));
+    const opts = { choix: i.options.getString("choix"), pari: i.options.getString("pari"), numero: i.options.getInteger("numero") };
+    if (sub === "roulette" && opts.pari === "numero" && (opts.numero === null || opts.numero < 0 || opts.numero > 36)) return reply(i, no(t("Choisis un `numero` entre 0 et 36.", "Pick a number from 0 to 36.")));
+    addCoins(i.user.id, -bet);
+    const r = casinoPlay(sub, opts);
+    const gain = Math.floor(bet * r.mult);
+    const total = addCoins(i.user.id, gain);
+    const net = gain - bet;
+    const e = embed(net > 0 ? 0x57f287 : net === 0 ? 0xf1c40f : 0xed4245)
+      .setTitle(CS_GAME_NAMES[sub])
+      .setDescription(`${r.show}\n\n${r.line}\n${net > 0 ? t(`**+${fmtCoins(net)}**`, `+${net}`) : net < 0 ? t(`**−${fmtCoins(-net)}**`, `−${-net}`) : ""}`)
+      .setFooter({ text: t(`Mise : ${bet} · Solde : ${total} pièces`, `Bet: ${bet} · Balance: ${total}`) });
+    await i.reply({ embeds: [e] });
+    if (r.mult >= 5 && cfg.channels.wins) {
+      const ch = await Promise.resolve(i.guild.channels.fetch?.(cfg.channels.wins)).catch(() => null);
+      ch?.send?.({ embeds: [embed(0xf1c40f).setDescription(t(`🏆 ${i.user} vient de gagner **${fmtCoins(gain)}** à ${CS_GAME_NAMES[sub]} (×${r.mult}) !`, `🏆 ${i.user} won ${gain}!`))], allowedMentions: { parse: [] } }).catch(() => {});
+    }
+  };
+
   H.indexadmin = async (i) => {
     if (need_perm(i, P.ManageGuild)) return;
     const sub = i.options.getSubcommand();
@@ -11749,6 +11908,7 @@ const tools = (() => {
       }
       if (i.isAutocomplete?.() && i.commandName === "ticket") return (await tkAutocomplete(i), true);
       if (i.isAutocomplete?.() && i.commandName === "backup") return (await backupAutocomplete(i), true);
+      if (i.customId === "cs:enter") return (await casinoEnter(i), true);
       if (typeof i.customId === "string" && i.customId.startsWith("bk:")) {
         await backupButton(i, i.customId.slice(3));
         return true;
