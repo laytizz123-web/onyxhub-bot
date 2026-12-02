@@ -5536,7 +5536,8 @@ const tools = (() => {
           .addSubcommand((s) => s.setName("modifier").setDescription(t("Changer le titre, les règles, le message de fin, le bouton et la couleur", "Change the title, the rules, the closing message, the button and the colour")))
           .addSubcommand((s) => s.setName("apercu").setDescription(t("Voir le règlement tel qu'il sera affiché (juste pour toi)", "See the rules as they will look (only for you)")))
           .addSubcommand((s) => s.setName("defaut").setDescription(t("Remettre le texte du règlement d'origine", "Put the original rules text back")))
-          .addSubcommand((s) => s.setName("off").setDescription(t("Désactiver : tout le monde revoit le serveur", "Turn off: everyone sees the server again")))
+          .addSubcommand((s) => s.setName("off").setDescription(t("Plus besoin d'accepter : tout le monde voit le serveur, le règlement reste affiché", "No need to accept any more: everyone sees the server")))
+          .addSubcommand((s) => s.setName("poster").setDescription(t("Poster le règlement (sans bouton si personne ne doit l'accepter)", "Post the rules")).addChannelOption((o) => o.setName("salon").setDescription(t("Où (vide = ici)", "Where")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
           .addSubcommand((s) => s.setName("status").setDescription(t("Voir l'état du règlement", "See the state of the rules")))
       ),
       // economy
@@ -7845,8 +7846,9 @@ const tools = (() => {
     const description = [x.body, x.end ? `━━━━━━━━━━━━━━━━━━━━\n\n${x.end}` : ""].filter(Boolean).join("\n\n");
     const e = embed(color)
       .setDescription(description.slice(0, 4096))
-      .setFooter({ text: t("Appuie sur le bouton pour accéder au serveur.", "Press the button to access the server.") });
+      .setFooter({ text: db.cfg.rules.on ? t("Appuie sur le bouton pour accéder au serveur.", "Press the button to access the server.") : t("Merci de respecter ces règles 💜", "Please follow these rules 💜") });
     if (x.title) e.setTitle(x.title.slice(0, 256));
+    if (!db.cfg.rules.on) return { embeds: [e], components: [] }; // just the rules: nothing to accept
     const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("tl:rules").setLabel((x.button || t("J'accepte le règlement", "I accept the rules")).slice(0, 80)).setEmoji("✅").setStyle(ButtonStyle.Success));
     return { embeds: [e], components: [row] };
   }
@@ -7888,7 +7890,8 @@ const tools = (() => {
   async function rulesAccept(i) {
     const r = db.cfg.rules;
     const role = r.roleId ? await Promise.resolve(i.guild.roles.fetch?.(r.roleId)).catch(() => null) : null;
-    if (!r.on || !role) return reply(i, no(t("Le règlement n'est pas configuré. Préviens le staff.", "The rules are not set up. Tell the staff.")));
+    if (!r.on) return reply(i, ok(t("Merci d'avoir lu le règlement 💜", "Thanks for reading the rules 💜")));
+    if (!role) return reply(i, no(t("Le règlement n'est pas configuré. Préviens le staff.", "The rules are not set up. Tell the staff.")));
     if (i.member?.roles?.cache?.has?.(role.id)) return reply(i, ok(t("Tu as déjà accepté le règlement 👍", "You already accepted the rules 👍")));
     try {
       await i.member.roles.add(role.id, "rules accepted");
@@ -7915,8 +7918,21 @@ const tools = (() => {
     if (sub === "status") {
       return reply(i, r.on ? t(`📜 Règlement **actif** dans <#${r.channelId}> · rôle donné : <@&${r.roleId}>`, `📜 Rules **on** in <#${r.channelId}> · role given: <@&${r.roleId}>`) : t("📜 Règlement **désactivé**. `/reglement setup` dans le salon du règlement.", "📜 Rules **off**. `/reglement setup` in the rules channel."));
     }
+    if (sub === "poster") {
+      const ch = i.options.getChannel?.("salon") || i.channel;
+      const m = await Promise.resolve(ch?.send?.(rulesPanel())).catch(() => null);
+      if (m && !r.on) {
+        r.channelId = ch.id;
+        r.msgId = m.id;
+        save(true);
+      }
+      return reply(i, m ? ok(t(`Règlement posté dans ${ch}${r.on ? "" : " (sans bouton : personne n'a besoin de l'accepter)"}.`, `Rules posted in ${ch}.`)) : no(t("Je n'ai pas pu poster ici.", "I could not post here.")));
+    }
     if (sub === "off") {
-      if (!r.on) return reply(i, no(t("Le règlement n'est pas actif.", "The rules are not on.")));
+      if (!r.on) {
+        const updated = await refreshRulesPanel(guild);
+        return reply(i, ok(t(`Le règlement n'a déjà pas besoin d'être accepté : tout le monde voit le serveur.${updated ? " Le bouton a été retiré du message." : ""}`, "The rules are already off.")));
+      }
       await i.deferReply({ flags: ephemeral });
       if (r.everyoneSaw) await everyone.setPermissions?.(everyone.permissions.add(P.ViewChannel), "rules off").catch(() => {});
       // the channels opened to the verified role are given back to everyone
@@ -7929,7 +7945,8 @@ const tools = (() => {
       r.on = false;
       r.opened = [];
       save(true);
-      return i.editReply(ok(t("Règlement désactivé : tout le monde revoit le serveur. (Le rôle vérifié est gardé.)", "Rules off: everyone sees the server again. (The verified role is kept.)")));
+      await refreshRulesPanel(guild); // the button goes, the rules stay
+      return i.editReply(ok(t("Plus besoin d'accepter le règlement : tout le monde voit le serveur. Le message du règlement reste, sans bouton. (Le rôle vérifié est gardé.)", "Rules off: everyone sees the server again. (The verified role is kept.)")));
     }
     // setup
     await i.deferReply({ flags: ephemeral });
@@ -7997,6 +8014,7 @@ const tools = (() => {
       const msg = await Promise.resolve(old?.messages?.fetch?.(r.msgId)).catch(() => null);
       await msg?.delete?.().catch(() => {});
     }
+    r.on = true; // the panel gets its button
     const message = await channel.send(rulesPanel());
     Object.assign(r, { on: true, channelId: channel.id, msgId: message?.id || "", opened: [...new Set([...r.opened, ...opened])] });
     save(true);
