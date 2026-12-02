@@ -5508,7 +5508,7 @@ const tools = (() => {
       cmd("invites", t("Invitations : qui a invité qui", "Invites: who invited whom"))
         .addSubcommand((s) => s.setName("voir").setDescription(t("Les invitations d'un membre", "A member's invites")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre (vide = toi)", "The member (empty = you)"))))
         .addSubcommand((s) => s.setName("top").setDescription(t("Le classement des inviteurs", "The inviters ranking")))
-        .addSubcommand((s) => s.setName("salon").setDescription(t("Salon où chaque arrivée affiche qui l'a invitée (staff)", "Channel announcing who invited each newcomer (staff)")).addChannelOption((o) => o.setName("salon").setDescription(t("Le salon (vide = couper)", "The channel (empty = off)")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)).addIntegerOption((o) => o.setName("faux_jours").setDescription(t("Compte plus jeune que X jours = faux (7 par défaut, 0 = jamais)", "Account younger than X days = fake")).setMinValue(0).setMaxValue(90)))
+        .addSubcommand((s) => s.setName("salon").setDescription(t("Salon où chaque arrivée affiche qui l'a invitée (staff)", "Channel announcing who invited each newcomer (staff)")).addChannelOption((o) => o.setName("salon").setDescription(t("Le salon (vide = celui-ci)", "The channel (empty = this one)")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)).addBooleanOption((o) => o.setName("couper").setDescription(t("Oui = arrêter les annonces", "Yes = stop the announcements"))).addIntegerOption((o) => o.setName("faux_jours").setDescription(t("Compte plus jeune que X jours = faux (7 par défaut, 0 = jamais)", "Account younger than X days = fake")).setMinValue(0).setMaxValue(90)))
         .addSubcommand((s) => s.setName("message").setDescription(t("Personnaliser les messages d'arrivée et de départ (staff)", "Customise the join and leave messages (staff)")).addStringOption((o) => o.setName("arrivee").setDescription(t("{user} {inviter} {invites} {count} {age} · « - » = par défaut", "Join message")).setMaxLength(1500)).addStringOption((o) => o.setName("depart").setDescription(t("{name} {inviter} {invites} · « - » = par défaut", "Leave message")).setMaxLength(1500)))
         .addSubcommand((s) => s.setName("bonus").setDescription(t("Ajouter ou retirer des invitations à un membre (staff)", "Add or remove invites (staff)")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)).addIntegerOption((o) => o.setName("nombre").setDescription(t("Ex : 5 ou -2", "E.g. 5 or -2")).setRequired(true)))
         .addSubcommand((s) => s.setName("reset").setDescription(t("Remettre les invitations à zéro (staff)", "Reset the invites (staff)")).addUserOption((o) => o.setName("membre").setDescription(t("Un membre (vide = tout le monde)", "A member (empty = everyone)")))),
@@ -8272,7 +8272,7 @@ const tools = (() => {
     const cfg = db.cfg.invites;
     if (["salon", "message", "bonus", "reset"].includes(sub) && need_perm(i, P.ManageGuild)) return;
     if (sub === "salon") {
-      const channel = i.options.getChannel("salon");
+      const channel = i.options.getBoolean("couper") ? null : i.options.getChannel("salon") || i.channel;
       cfg.channelId = channel ? channel.id : "";
       const days = i.options.getInteger("faux_jours");
       if (days !== null) cfg.fakeDays = days;
