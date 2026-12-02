@@ -4513,7 +4513,7 @@ const tools = (() => {
       memberBackup: { roleId: "", title: "", text: "" }, // /backup membres-panel
       casino: { roleId: "", categoryId: "", channels: {}, minBet: 10, maxBet: 5000 }, // /casino (server coins only)
       recruit: { open: true, positions: RC_DEFAULT_POSITIONS(), ranks: [], recruiters: [], baseRoleId: "", reviewChannelId: "", promoChannelId: "", panelChannelId: "", categoryId: "", panels: [], panel: { title: "", description: "", image: "" }, minAccountDays: 30, minServerDays: 3, minLevel: 5, maxWarns: 2, cooldownDays: 0, noWait: true }, // /recrutement (cooldownDays: 0 = apply again at once)
-      pfp: { boards: [], title: "", text: "", image: "" }, // /pfp: Pinterest boards by kind, theme and colour
+      pfp: { title: "", text: "", image: "" }, // /pfp panel (pictures from wallhaven.cc)
       invites: { channelId: "", message: "", leave: "", fakeDays: 7 }, // /invites salon: who invited each newcomer
       prefix: { char: "." }, // commands written with a prefix: .ban, .rank…
       ticketsys: { seeded: false, types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
@@ -4615,8 +4615,7 @@ const tools = (() => {
       next.recruit = { ...base.recruit, ...(raw.recruit || {}) };
       for (const k of ["apps", "last", "history", "blacklist"]) if (!next.recruit[k] || typeof next.recruit[k] !== "object") next.recruit[k] = {};
     }
-    if (!Array.isArray(next.cfg.pfp.boards)) next.cfg.pfp.boards = [];
-    next.cfg.pfp.boards = next.cfg.pfp.boards.filter((b) => b && b.feed && (b.kind === "pfp" || b.kind === "banner"));
+    delete next.cfg.pfp.boards; // the Pinterest boards were replaced by the search
     if (!next.cfg.casino.channels || typeof next.cfg.casino.channels !== "object" || Array.isArray(next.cfg.casino.channels)) next.cfg.casino.channels = {};
     if (!Number.isFinite(next.cfg.music.volume)) next.cfg.music.volume = 60;
     {
@@ -5220,14 +5219,14 @@ const tools = (() => {
         .addSubcommand((s) => s.setName("rangs").setDescription(t("Voir l'ordre des rangs", "See the rank order")))
         .addSubcommand((s) => s.setName("rang-ajouter").setDescription(t("Ajouter un rôle aux rangs du staff (admin)", "Add a role to the staff ranks")).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle", "The role")).setRequired(true)).addIntegerOption((o) => o.setName("position").setDescription(t("Sa place (1 = le plus bas, vide = tout en haut)", "Its place (1 = lowest)")).setMinValue(1).setMaxValue(25)))
         .addSubcommand((s) => s.setName("rang-retirer").setDescription(t("Retirer un rôle des rangs (admin)", "Remove a role from the ranks")).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle", "The role")).setRequired(true))),
-      // profile pictures and banners from Pinterest boards
+      // profile pictures and banners by theme and colour
       D(
         P.ManageGuild,
-        cmd("pfp", t("Panel PFP + bannière tirées de tes tableaux Pinterest", "PFP + banner panel from your Pinterest boards"))
-          .addSubcommand((s) => s.setName("ajouter").setDescription(t("Relier un tableau Pinterest (public) à un thème et une couleur", "Link a public Pinterest board")).addStringOption((o) => o.setName("type").setDescription(t("Ce que contient le tableau", "What the board holds")).setRequired(true).addChoices({ name: t("🖼️ Photos de profil", "🖼️ Profile pictures"), value: "pfp" }, { name: t("🌄 Bannières", "🌄 Banners"), value: "banner" })).addStringOption((o) => o.setName("theme").setDescription(t("Ex : Anime, Dark, Aesthetic, Gaming", "E.g. Anime, Dark")).setRequired(true).setMaxLength(40)).addStringOption((o) => o.setName("couleur").setDescription(t("Ex : Violet, Noir, Rose, Blanc", "E.g. Purple, Black")).setRequired(true).setMaxLength(40)).addStringOption((o) => o.setName("lien").setDescription(t("Le lien du tableau Pinterest", "The Pinterest board link")).setRequired(true).setMaxLength(300)))
-          .addSubcommand((s) => s.setName("retirer").setDescription(t("Retirer un tableau", "Remove a board")).addStringOption((o) => o.setName("tableau").setDescription(t("Le tableau", "The board")).setRequired(true).setAutocomplete(true)))
-          .addSubcommand((s) => s.setName("liste").setDescription(t("Voir les tableaux reliés", "See the linked boards")))
-          .addSubcommand((s) => s.setName("panel").setDescription(t("Poster le panel", "Post the panel")).addChannelOption((o) => o.setName("salon").setDescription(t("Où (vide = ici)", "Where")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)).addStringOption((o) => o.setName("titre").setDescription(t("Titre (« - » = défaut)", "Title")).setMaxLength(200)).addStringOption((o) => o.setName("texte").setDescription(t("Texte (\\n = à la ligne)", "Text")).setMaxLength(1500)).addStringOption((o) => o.setName("image").setDescription(t("Lien d'une image", "Picture link")).setMaxLength(500)))
+        cmd("pfp", t("Poster le panel : une PFP + une bannière par thème et couleur", "Post the panel: a PFP + a banner by theme and colour"))
+          .addChannelOption((o) => o.setName("salon").setDescription(t("Où (vide = ici)", "Where")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+          .addStringOption((o) => o.setName("titre").setDescription(t("Titre (« - » = défaut)", "Title")).setMaxLength(200))
+          .addStringOption((o) => o.setName("texte").setDescription(t("Texte (\\n = à la ligne)", "Text")).setMaxLength(1500))
+          .addStringOption((o) => o.setName("image").setDescription(t("Lien d'une image", "Picture link")).setMaxLength(500))
       ),
       // the server's own ticket system, set up from A to Z
       D(
@@ -12014,155 +12013,116 @@ const tools = (() => {
     }
   };
 
-  /* ---------- /pfp: a panel that gives a profile picture and a banner from Pinterest boards, by theme and colour ---------- */
+  /* ---------- /pfp: a panel that finds a profile picture and a banner by theme and colour (Wallhaven, free public API) ---------- */
   const PF = () => db.cfg.pfp;
-  const pfSlug = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24);
-  const pfCache = new Map(); // feed url -> { at, images: [{ img, link, title }] }
-  /* a Pinterest link (board, profile, pin.it short link or .rss) -> the public feed of the board */
-  async function pfFeedUrl(link) {
-    let url = String(link || "").trim();
-    if (/^https?:\/\/pin\.it\//i.test(url)) url = (await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(10_000) }).then((r) => r.url).catch(() => "")) || url;
-    let u;
-    try {
-      u = new URL(url);
-    } catch {
-      return null;
+  // theme -> [search words, categories (general / anime / people)]
+  const PF_THEMES = () => [
+    ["anime", t("🌸 Anime", "🌸 Anime"), "", "010"],
+    ["dark", t("🖤 Dark", "🖤 Dark"), "dark", "110"],
+    ["aesthetic", t("✨ Aesthetic", "✨ Aesthetic"), "aesthetic", "110"],
+    ["gaming", t("🎮 Gaming", "🎮 Gaming"), "video games", "110"],
+    ["cute", t("🧸 Mignon", "🧸 Cute"), "cute", "010"],
+    ["city", t("🌃 Ville / nuit", "🌃 City / night"), "city night", "100"],
+    ["nature", t("🌿 Nature", "🌿 Nature"), "nature", "100"],
+    ["space", t("🪐 Espace", "🪐 Space"), "space", "100"],
+    ["cars", t("🏎️ Voitures", "🏎️ Cars"), "cars", "100"],
+    ["minimal", t("⚪ Minimaliste", "⚪ Minimal"), "minimalism", "110"],
+    ["neon", t("💡 Néon", "💡 Neon"), "neon", "110"],
+  ];
+  // the colours Wallhaven knows
+  const PF_COLOURS = () => [
+    ["violet", t("💜 Violet", "💜 Purple"), "663399"],
+    ["rose", t("💗 Rose", "💗 Pink"), "ea4c88"],
+    ["rouge", t("❤️ Rouge", "❤️ Red"), "cc0000"],
+    ["orange", t("🧡 Orange", "🧡 Orange"), "ff6600"],
+    ["jaune", t("💛 Jaune", "💛 Yellow"), "ffcc33"],
+    ["vert", t("💚 Vert", "💚 Green"), "669900"],
+    ["bleu", t("💙 Bleu", "💙 Blue"), "0066cc"],
+    ["cyan", t("💠 Cyan", "💠 Cyan"), "66cccc"],
+    ["noir", t("🖤 Noir", "🖤 Black"), "000000"],
+    ["blanc", t("🤍 Blanc", "🤍 White"), "ffffff"],
+    ["gris", t("🌫️ Gris", "🌫️ Grey"), "999999"],
+  ];
+  const pfCache = new Map(); // search url -> { at, list }
+  async function pfSearch(theme, colour, kind) {
+    const th = PF_THEMES().find((x) => x[0] === theme);
+    const co = PF_COLOURS().find((x) => x[0] === colour);
+    const ratios = kind === "pfp" ? "1x1,4x5,3x4,9x16,10x16" : "21x9,32x9,48x9,16x9";
+    const tries = [ratios, ""]; // with the right shape first, then any shape
+    for (const r of tries) {
+      const q = new URLSearchParams({ purity: "100", categories: th ? th[3] : "110", sorting: "random", seed: Math.random().toString(36).slice(2, 8) });
+      if (th?.[2]) q.set("q", th[2]);
+      if (co) q.set("colors", co[2]);
+      if (r) q.set("ratios", r);
+      if (kind === "banner") q.set("atleast", "1280x400");
+      const url = `https://wallhaven.cc/api/v1/search?${q}`;
+      const key = `${theme}|${colour}|${kind}|${r}`;
+      let hit = pfCache.get(key);
+      if (!hit || !hit.list.length || Date.now() - hit.at > 10 * 60_000) {
+        const json = await fetch(url, { headers: { "user-agent": "AzariBot/1.0 (Discord bot)" }, signal: AbortSignal.timeout(12_000) })
+          .then((x) => (x.ok ? x.json() : null))
+          .catch(() => null);
+        const list = (json?.data || []).filter((w) => w?.path && w.purity === "sfw").map((w) => ({ img: w.path, link: w.url || w.short_url || "", res: w.resolution || "" }));
+        hit = { at: Date.now(), list };
+        pfCache.set(key, hit);
+      }
+      if (hit.list.length) return hit.list.splice(Math.floor(Math.random() * hit.list.length), 1)[0]; // never the same one twice in a row
     }
-    if (!/(^|\.)pinterest\.[a-z.]+$/i.test(u.hostname)) return null;
-    const parts = u.pathname.replace(/\.rss$/i, "").split("/").filter(Boolean);
-    if (!parts.length || parts[0] === "pin" || parts[0] === "search") return null;
-    return parts.length >= 2 ? `https://www.pinterest.com/${parts[0]}/${parts[1]}.rss` : `https://www.pinterest.com/${parts[0]}/feed.rss`;
+    return null;
   }
-  const pfUnescape = (s) => String(s || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
-  async function pfImages(feed, force = false) {
-    const hit = pfCache.get(feed);
-    if (hit && !force && Date.now() - hit.at < 30 * 60_000) return hit.images;
-    const xml = await fetch(feed, { headers: { "user-agent": "Mozilla/5.0 (compatible; AzariBot/1.0)", accept: "application/rss+xml, application/xml, text/xml" }, signal: AbortSignal.timeout(15_000) })
-      .then((r) => (r.ok ? r.text() : ""))
-      .catch(() => "");
-    const images = [];
-    for (const item of xml.match(/<item>[\s\S]*?<\/item>/g) || []) {
-      const text = pfUnescape(item);
-      const img = (text.match(/https:\/\/i\.pinimg\.com\/[^"'\s<>]+?\.(?:jpg|jpeg|png|gif|webp)/i) || [])[0];
-      if (!img) continue;
-      images.push({ img: img.replace(/\/(?:\d+x\d*|originals)\//, "/736x/"), link: (text.match(/<link>\s*([^<\s]+)\s*<\/link>/) || [])[1] || "", title: ((text.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/) || [])[1] || "").trim().slice(0, 100) });
-    }
-    if (images.length || !hit) pfCache.set(feed, { at: Date.now(), images });
-    return images.length ? images : hit?.images || [];
-  }
-  const pfLabel = (list, id) => list.find((x) => x.id === id)?.name || id;
-  /* the themes and colours that really have pictures for both kinds (or at least one) */
-  const pfThemes = () => [...new Map(PF().boards.map((b) => [b.theme, b.themeName])).entries()].map(([id, name]) => ({ id, name }));
-  const pfColours = (theme) => [...new Map(PF().boards.filter((b) => !theme || theme === "*" || b.theme === theme).map((b) => [b.color, b.colorName])).entries()].map(([id, name]) => ({ id, name }));
   function pfPanelBody() {
     const cfg = PF();
     const e = embed(0xff5fa2)
       .setTitle(cfg.title || t("🎨  Trouve ta PFP et ta bannière", "🎨  Find your PFP and banner"))
-      .setDescription(cfg.text || t("Choisis un **thème** et une **couleur** : le bot t'envoie une **photo de profil** et une **bannière** qui vont ensemble, tirées de Pinterest.\n\n🔄 Pas fan ? Redemande, il y en a plein d'autres !", "Pick a theme and a colour: you get a matching profile picture and banner from Pinterest."));
+      .setDescription(cfg.text || t("Choisis un **thème** et une **couleur** : le bot te trouve une **photo de profil** et une **bannière** qui vont ensemble.\n\n🔄 Pas fan ? Redemande, il y en a des milliers !", "Pick a theme and a colour: you get a matching profile picture and banner."));
     if (/^https?:\/\//.test(cfg.image || "")) e.setImage(cfg.image);
     return { embeds: [e], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("pf:go").setLabel(t("Trouver ma PFP", "Find my PFP")).setEmoji("🎨").setStyle(ButtonStyle.Primary))] };
   }
   const pfAny = () => ({ label: t("Peu importe", "Any"), value: "*", emoji: "🎲" });
-  async function pfResult(i, theme, color, update) {
-    const pick = (kind) => PF().boards.filter((b) => b.kind === kind && (theme === "*" || b.theme === theme) && (color === "*" || b.color === color));
-    const out = [];
-    for (const kind of ["pfp", "banner"]) {
-      const boards = pick(kind).sort(() => Math.random() - 0.5);
-      let got = null;
-      for (const b of boards) {
-        const imgs = await pfImages(b.feed);
-        if (imgs.length) {
-          got = { ...imgs[Math.floor(Math.random() * imgs.length)], board: b };
-          break;
-        }
-      }
-      out.push([kind, got]);
-    }
-    if (!out.some(([, g]) => g)) {
-      const body = { content: no(t("Je n'ai trouvé aucune image pour ce choix pour le moment. Essaie un autre thème ou une autre couleur.", "No picture found for this choice.")), embeds: [], components: [] };
-      return update ? i.editReply(body) : i.editReply(body);
-    }
-    const tName = theme === "*" ? t("tous thèmes", "any theme") : pfLabel(pfThemes(), theme);
-    const cName = color === "*" ? t("toutes couleurs", "any colour") : pfLabel(pfColours(), color);
-    const embeds = out
-      .filter(([, g]) => g)
-      .map(([kind, g]) =>
-        embed(kind === "pfp" ? 0xff5fa2 : 0x8f63ff)
-          .setTitle(kind === "pfp" ? t("🖼️  Photo de profil", "🖼️  Profile picture") : t("🌄  Bannière", "🌄  Banner"))
-          .setImage(g.img)
-          .setURL(g.link || null)
-          .setFooter({ text: `${tName} · ${cName} · Pinterest` })
-      );
-    const missing = out.filter(([, g]) => !g).map(([k]) => (k === "pfp" ? t("photo de profil", "profile picture") : t("bannière", "banner")));
+  const pfOpt = ([value, label]) => {
+    const m = label.match(/^(\S+)\s+(.*)$/u);
+    return m ? { label: m[2], value, emoji: m[1] } : { label, value };
+  };
+  async function pfResult(i, theme, colour) {
+    const [pfp, banner] = await Promise.all([pfSearch(theme, colour, "pfp"), pfSearch(theme, colour, "banner")]);
+    if (!pfp && !banner) return i.editReply({ content: no(t("Je n'ai rien trouvé pour ce choix (ou le site d'images ne répond pas). Essaie un autre thème ou une autre couleur.", "Nothing found for this choice.")), embeds: [], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("pf:go").setLabel(t("Changer de style", "Change style")).setEmoji("🎨").setStyle(ButtonStyle.Secondary))] });
+    const tName = theme === "*" ? t("tous thèmes", "any theme") : PF_THEMES().find((x) => x[0] === theme)?.[1] || theme;
+    const cName = colour === "*" ? t("toutes couleurs", "any colour") : PF_COLOURS().find((x) => x[0] === colour)?.[1] || colour;
+    const embeds = [];
+    if (pfp) embeds.push(embed(0xff5fa2).setTitle(t("🖼️  Photo de profil", "🖼️  Profile picture")).setURL(pfp.link || null).setImage(pfp.img).setFooter({ text: `${tName} · ${cName} · wallhaven.cc` }));
+    if (banner) embeds.push(embed(0x8f63ff).setTitle(t("🌄  Bannière", "🌄  Banner")).setURL(banner.link || null).setImage(banner.img).setFooter({ text: `${tName} · ${cName} · wallhaven.cc` }));
     const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`pf:more:${theme}:${color}`).setLabel(t("Une autre", "Another one")).setEmoji("🔄").setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`pf:more:${theme}:${colour}`).setLabel(t("D'autres", "Others")).setEmoji("🔄").setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId("pf:go").setLabel(t("Changer de style", "Change style")).setEmoji("🎨").setStyle(ButtonStyle.Secondary)
     );
-    return i.editReply({ content: missing.length ? t(`-# Pas de ${missing.join(" ni de ")} pour ce choix pour le moment.`, "-# Some kind is missing for this choice.") : "", embeds, components: [row] });
+    return i.editReply({ content: t("-# Appui long sur une image → Enregistrer, puis mets-la dans ton profil Discord.", "-# Long press an image → Save, then set it on your Discord profile."), embeds, components: [row] });
   }
   async function pfButton(i, kind, a, b) {
-    if (!PF().boards.length) return reply(i, no(t("Aucun tableau Pinterest n'est encore relié. Le staff doit faire `/pfp ajouter`.", "No Pinterest board yet.")));
     if (kind === "go") {
-      const themes = pfThemes().slice(0, 24);
-      const body = { content: t("**1/2** · Choisis ton **thème** :", "**1/2** · Pick your **theme**:"), embeds: [], components: [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId("pf:theme").setPlaceholder(t("🎭 Thème", "🎭 Theme")).addOptions([pfAny(), ...themes.map((x) => ({ label: x.name.slice(0, 100), value: x.id }))]))], flags: ephemeral };
-      return i.message?.flags?.has?.(MessageFlags.Ephemeral) ? i.update(body) : i.reply(body);
+      const body = { content: t("**1/2** · Choisis ton **thème** :", "**1/2** · Pick your **theme**:"), embeds: [], components: [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId("pf:theme").setPlaceholder(t("🎭 Thème", "🎭 Theme")).addOptions([pfAny(), ...PF_THEMES().map(pfOpt)]))] };
+      return i.message?.flags?.has?.(MessageFlags.Ephemeral) ? i.update(body) : i.reply({ ...body, flags: ephemeral });
     }
     if (kind === "theme") {
       const theme = i.values?.[0] || "*";
-      const colours = pfColours(theme).slice(0, 24);
-      return i.update({ content: t(`**2/2** · Thème : **${theme === "*" ? "peu importe" : pfLabel(pfThemes(), theme)}** · Choisis ta **couleur** :`, "**2/2** · Pick your **colour**:"), components: [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`pf:color:${theme}`).setPlaceholder(t("🎨 Couleur", "🎨 Colour")).addOptions([pfAny(), ...colours.map((x) => ({ label: x.name.slice(0, 100), value: x.id }))]))] });
+      const tName = theme === "*" ? t("peu importe", "any") : PF_THEMES().find((x) => x[0] === theme)?.[1] || theme;
+      return i.update({ content: t(`**2/2** · Thème : **${tName}** · Choisis ta **couleur** :`, "**2/2** · Pick your **colour**:"), components: [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`pf:color:${theme}`).setPlaceholder(t("🎨 Couleur", "🎨 Colour")).addOptions([pfAny(), ...PF_COLOURS().map(pfOpt)]))] });
     }
-    if (kind === "color") {
-      await i.update({ content: t("⏳ Je cherche sur Pinterest…", "⏳ Looking on Pinterest…"), components: [] });
-      return pfResult(i, a || "*", i.values?.[0] || "*", true);
+    if (kind === "color" || kind === "more") {
+      await i.update({ content: t("⏳ Je cherche…", "⏳ Looking…"), embeds: [], components: [] }).catch(() => {});
+      return pfResult(i, a || "*", kind === "color" ? i.values?.[0] || "*" : b || "*");
     }
-    if (kind === "more") {
-      await i.update({ content: t("⏳ Je cherche une autre…", "⏳ Looking for another one…"), components: [] }).catch(() => {});
-      return pfResult(i, a || "*", b || "*", true);
-    }
-  }
-  async function pfAutocomplete(i) {
-    const q = String(i.options.getFocused?.() || "").toLowerCase();
-    return i.respond(PF().boards.filter((b) => !q || `${b.themeName} ${b.colorName}`.toLowerCase().includes(q)).slice(0, 25).map((b) => ({ name: `${b.kind === "pfp" ? "🖼️ PFP" : "🌄 Bannière"} · ${b.themeName} · ${b.colorName}`.slice(0, 100), value: b.id }))).catch(() => {});
   }
   H.pfp = async (i) => {
-    const sub = i.options.getSubcommand();
     if (need_perm(i, P.ManageGuild)) return;
     const cfg = PF();
-    if (sub === "ajouter") {
-      if (cfg.boards.length >= 100) return reply(i, no(t("100 tableaux au maximum.", "100 boards at most.")));
-      await i.deferReply({ flags: ephemeral });
-      const feed = await pfFeedUrl(i.options.getString("lien"));
-      if (!feed) return i.editReply(no(t("Mets le lien d'un **tableau Pinterest** (ex : `https://pinterest.com/pseudo/pfp-anime/`).", "Give the link of a Pinterest board.")));
-      const imgs = await pfImages(feed, true);
-      if (!imgs.length) return i.editReply(no(t("Je n'arrive pas à lire ce tableau (il doit être **public** et contenir des épingles). Vérifie le lien.", "I cannot read this board (it must be public).")));
-      const themeName = i.options.getString("theme").trim().slice(0, 40);
-      const colorName = i.options.getString("couleur").trim().slice(0, 40);
-      const b = { id: crypto.randomBytes(4).toString("hex"), kind: i.options.getString("type"), theme: pfSlug(themeName), themeName, color: pfSlug(colorName), colorName, feed };
-      cfg.boards.push(b);
-      save(true);
-      return i.editReply({ content: ok(t(`Tableau ajouté : ${b.kind === "pfp" ? "🖼️ PFP" : "🌄 Bannière"} · **${themeName}** · **${colorName}** (${imgs.length} images pour l'instant, il se met à jour tout seul).`, "Board added.")), embeds: [embed(0xff5fa2).setTitle(t("Exemple", "Example")).setImage(imgs[0].img)] });
+    for (const [opt, key] of [["titre", "title"], ["texte", "text"], ["image", "image"]]) {
+      const v = i.options.getString(opt);
+      if (v !== null) cfg[key] = v === "-" ? "" : v.replace(/\\n/g, "\n").slice(0, 2000);
     }
-    if (sub === "retirer") {
-      const before = cfg.boards.length;
-      cfg.boards = cfg.boards.filter((b) => b.id !== i.options.getString("tableau"));
-      save(true);
-      return reply(i, cfg.boards.length < before ? ok(t("Tableau retiré.", "Board removed.")) : no(t("Tableau introuvable : choisis-le dans la liste.", "Board not found.")));
-    }
-    if (sub === "liste") {
-      const lines = cfg.boards.map((b) => `${b.kind === "pfp" ? "🖼️" : "🌄"} **${b.themeName}** · ${b.colorName} · [tableau](${b.feed.replace(/\.rss$/, "/").replace("/feed/", "/")})`);
-      return i.reply({ flags: ephemeral, embeds: [embed(0xff5fa2).setTitle(t("🎨  Tableaux Pinterest", "🎨  Pinterest boards")).setDescription(lines.join("\n").slice(0, 4000) || t("*Aucun : `/pfp ajouter`.*", "*None.*"))] });
-    }
-    if (sub === "panel") {
-      for (const [opt, key] of [["titre", "title"], ["texte", "text"], ["image", "image"]]) {
-        const v = i.options.getString(opt);
-        if (v !== null) cfg[key] = v === "-" ? "" : v.replace(/\\n/g, "\n").slice(0, 2000);
-      }
-      save(true);
-      const ch = i.options.getChannel("salon") || i.channel;
-      const m = await Promise.resolve(ch?.send?.(pfPanelBody())).catch(() => null);
-      return reply(i, m ? ok(t(`Panel posté dans ${ch}.`, `Panel posted in ${ch}.`)) : no(t("Je n'ai pas pu poster ici.", "I could not post here.")));
-    }
+    save(true);
+    const ch = i.options.getChannel("salon") || i.channel;
+    const m = await Promise.resolve(ch?.send?.(pfPanelBody())).catch(() => null);
+    return reply(i, m ? ok(t(`Panel posté dans ${ch}. Les membres choisissent un thème et une couleur et reçoivent une PFP + une bannière.`, `Panel posted in ${ch}.`)) : no(t("Je n'ai pas pu poster ici.", "I could not post here.")));
   };
 
   H.indexadmin = async (i) => {
@@ -12758,7 +12718,6 @@ const tools = (() => {
       if (i.isAutocomplete?.() && i.commandName === "ticket") return (await tkAutocomplete(i), true);
       if (i.isAutocomplete?.() && i.commandName === "backup") return (await backupAutocomplete(i), true);
       if (i.customId === "cs:enter") return (await casinoEnter(i), true);
-      if (i.isAutocomplete?.() && i.commandName === "pfp") return (await pfAutocomplete(i), true);
       if (typeof i.customId === "string" && i.customId.startsWith("pf:")) {
         const [, kind, a, b] = i.customId.split(":");
         await pfButton(i, kind, a, b);
