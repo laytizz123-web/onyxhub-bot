@@ -9570,7 +9570,7 @@ const tools = (() => {
       };
     }
   }
-  const DASH_PORT = Number(process.env.DASHBOARD_PORT || process.env.SERVER_PORT || 0);
+  const DASH_PORT = Number(process.env.DASHBOARD_PORT || process.env.PORT || process.env.SERVER_PORT || 0);
   const dashTokens = new Map(); // one-use login link -> { user, exp }
   const dashSessions = new Map(); // cookie -> { user, exp }
   let dashServer = null;
