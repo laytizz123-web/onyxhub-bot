@@ -5201,6 +5201,7 @@ const tools = (() => {
           .addSubcommand((s) => s.setName("conditions").setDescription(t("Conditions pour postuler", "Requirements to apply")).addIntegerOption((o) => o.setName("age_compte").setDescription(t("Âge minimum du compte (jours)", "Minimum account age (days)")).setMinValue(0).setMaxValue(3650)).addIntegerOption((o) => o.setName("jours_serveur").setDescription(t("Jours minimum sur le serveur", "Minimum days on the server")).setMinValue(0).setMaxValue(365)).addIntegerOption((o) => o.setName("niveau").setDescription(t("Niveau XP minimum", "Minimum XP level")).setMinValue(0).setMaxValue(500)).addIntegerOption((o) => o.setName("warns_max").setDescription(t("Avertissements max (-1 = pas de limite)", "Max warnings (-1 = no limit)")).setMinValue(-1).setMaxValue(50)).addIntegerOption((o) => o.setName("delai_jours").setDescription(t("Jours avant de repostuler après une candidature", "Days before applying again")).setMinValue(0).setMaxValue(365)))
           .addSubcommand((s) => s.setName("recruteurs").setDescription(t("Ajouter / retirer un rôle qui juge les candidatures", "Add / remove a recruiter role")).addRoleOption((o) => o.setName("role").setDescription(t("Le rôle", "The role")).setRequired(true)))
           .addSubcommand((s) => s.setName("candidatures").setDescription(t("Voir les candidatures en cours", "See the open applications")))
+          .addSubcommand((s) => s.setName("annuler").setDescription(t("Annuler une candidature (le membre peut repostuler)", "Cancel an application")).addIntegerOption((o) => o.setName("numero").setDescription(t("Le numéro (#)", "The number (#)")).setRequired(true).setMinValue(1)))
           .addSubcommand((s) => s.setName("blacklist").setDescription(t("Empêcher / autoriser un membre à postuler", "Block / allow a member from applying")).addUserOption((o) => o.setName("membre").setDescription(t("Le membre", "The member")).setRequired(true)))
       ),
       cmd("staff", t("L'équipe : promouvoir, rétrograder, retirer, voir le staff", "The team: promote, demote, remove, see the staff"))
@@ -11540,6 +11541,7 @@ const tools = (() => {
     if (!cfg.open || !pos?.open) return t("Les candidatures pour ce poste sont fermées.", "Applications for this position are closed.");
     if (RD().blacklist[id]) return t("Tu ne peux pas postuler.", "You cannot apply.");
     if (pos.roleId && member.roles?.cache?.has?.(pos.roleId)) return t(`Tu es déjà **${pos.name}**.`, `You are already ${pos.name}.`);
+    for (const a of Object.values(RD().apps)) if (a.user === id && (a.status === "pending" || a.status === "interview") && a.channelId && member.guild?.channels?.cache && !member.guild.channels.cache.get(a.channelId)) a.status = "cancelled"; // its ticket was deleted
     const pending = Object.values(RD().apps).find((a) => a.user === id && (a.status === "pending" || a.status === "interview"));
     if (pending) return t(`Ta candidature **#${pending.n}** est déjà en cours d'examen. Patiente un peu 🙏`, `Your application #${pending.n} is being reviewed.`);
     const last = RD().last[id];
@@ -11563,8 +11565,8 @@ const tools = (() => {
   /* the card the recruiters see */
   function rcCard(app, guild) {
     const pos = rcPos(app.pos) || { name: app.posName || "?", emoji: "📋", questions: [] };
-    const col = { pending: 0xf1c40f, interview: 0x5865f2, accepted: 0x57f287, refused: 0xed4245 }[app.status];
-    const state = { pending: t("⏳ En attente", "⏳ Pending"), interview: t("💬 En entretien", "💬 Interview"), accepted: t(`✅ Acceptée par <@${app.by}>`, `✅ Accepted by <@${app.by}>`), refused: t(`❌ Refusée par <@${app.by}>`, `❌ Refused by <@${app.by}>`) }[app.status];
+    const col = { pending: 0xf1c40f, interview: 0x5865f2, accepted: 0x57f287, refused: 0xed4245, cancelled: 0x747f8d }[app.status];
+    const state = { cancelled: t("🚫 Annulée", "🚫 Cancelled"), pending: t("⏳ En attente", "⏳ Pending"), interview: t("💬 En entretien", "💬 Interview"), accepted: t(`✅ Acceptée par <@${app.by}>`, `✅ Accepted by <@${app.by}>`), refused: t(`❌ Refusée par <@${app.by}>`, `❌ Refused by <@${app.by}>`) }[app.status];
     const m = guild?.members?.cache?.get?.(app.user);
     const info = app.info || {};
     const e = embed(col)
@@ -11577,7 +11579,7 @@ const tools = (() => {
       )
       .setThumbnail(m?.user?.displayAvatarURL?.() || info.avatar || null)
       .setFooter({ text: t(`Envoyée le ${new Date(app.at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}`, `Sent ${new Date(app.at).toISOString()}`) });
-    const done = app.status === "accepted" || app.status === "refused";
+    const done = ["accepted", "refused", "cancelled"].includes(app.status);
     const close = new ButtonBuilder().setCustomId(`rc:close:${app.n}`).setLabel(t("Fermer le ticket", "Close the ticket")).setEmoji("🔒").setStyle(ButtonStyle.Secondary);
     const rows = done
       ? [new ActionRowBuilder().addComponents(close)]
@@ -11594,8 +11596,8 @@ const tools = (() => {
   }
   /* the line in the applications channel: who, which position, where the ticket is, where it is at */
   function rcSummary(app) {
-    const state = { pending: t("⏳ En attente", "⏳ Pending"), interview: t("💬 En discussion", "💬 Talking"), accepted: t(`✅ Acceptée par <@${app.by}>`, "✅ Accepted"), refused: t(`❌ Refusée par <@${app.by}>`, "❌ Refused") }[app.status];
-    const col = { pending: 0xf1c40f, interview: 0x5865f2, accepted: 0x57f287, refused: 0xed4245 }[app.status];
+    const state = { cancelled: t("🚫 Annulée", "🚫 Cancelled"), pending: t("⏳ En attente", "⏳ Pending"), interview: t("💬 En discussion", "💬 Talking"), accepted: t(`✅ Acceptée par <@${app.by}>`, "✅ Accepted"), refused: t(`❌ Refusée par <@${app.by}>`, "❌ Refused") }[app.status];
+    const col = { pending: 0xf1c40f, interview: 0x5865f2, accepted: 0x57f287, refused: 0xed4245, cancelled: 0x747f8d }[app.status];
     return { embeds: [embed(col).setDescription(`📋 **#${app.n}** · <@${app.user}> · ${rcPos(app.pos)?.emoji || ""} **${app.posName}**\n${app.channelId ? `🎫 <#${app.channelId}> · ` : ""}${state} · 👍 ${app.up.length} · 👎 ${app.down.length}`)], components: [], allowedMentions: { parse: [] } };
   }
   async function rcRefreshCard(app, guild) {
@@ -11712,7 +11714,7 @@ const tools = (() => {
     }
     if (!app) return reply(i, no(t("Candidature introuvable.", "Application not found.")));
     if (!rcIsRecruiter(i.member)) return reply(i, no(t("Seuls les recruteurs peuvent faire ça.", "Recruiters only.")));
-    if (app.status === "accepted" || app.status === "refused") return reply(i, no(t("Cette candidature est déjà traitée.", "Already decided.")));
+    if (["accepted", "refused", "cancelled"].includes(app.status)) return reply(i, no(t("Cette candidature est déjà traitée.", "Already decided.")));
     if (kind === "up" || kind === "down") {
       const me = i.user.id;
       const same = app[kind].includes(me);
@@ -11877,6 +11879,17 @@ const tools = (() => {
     if (sub === "candidatures") {
       const list = Object.values(RD().apps).filter((a) => a.status === "pending" || a.status === "interview").slice(-20);
       return i.reply({ flags: ephemeral, allowedMentions: { parse: [] }, embeds: [embed(0xf1c40f).setTitle(t("📥  Candidatures en cours", "📥  Open applications")).setDescription(list.map((a) => `**#${a.n}** <@${a.user}> · ${a.posName} · ${a.status === "interview" ? `💬 <#${a.channelId}>` : "⏳"} · 👍${a.up.length} 👎${a.down.length}`).join("\n") || t("*Aucune.*", "*None.*"))] });
+    }
+    if (sub === "annuler") {
+      const app = RD().apps[i.options.getInteger("numero")];
+      if (!app) return reply(i, no(t("Candidature introuvable.", "Application not found.")));
+      if (["accepted", "refused", "cancelled"].includes(app.status)) return reply(i, no(t("Cette candidature est déjà terminée.", "Already over.")));
+      app.status = "cancelled";
+      app.by = i.user.id;
+      delete RD().last[app.user]; // they can apply again right away
+      save(true);
+      await rcRefreshCard(app, i.guild);
+      return reply(i, ok(t(`Candidature #${app.n} annulée : <@${app.user}> peut repostuler tout de suite.${app.channelId ? ` Le ticket <#${app.channelId}> peut être fermé avec 🔒.` : ""}`, "Cancelled.")));
     }
     if (sub === "blacklist") {
       const user = i.options.getUser("membre");
