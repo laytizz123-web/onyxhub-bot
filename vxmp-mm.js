@@ -4512,7 +4512,7 @@ const tools = (() => {
       backup: { channelId: "", everyH: 24, lastAt: 0 }, // /backup auto
       memberBackup: { roleId: "", title: "", text: "" }, // /backup membres-panel
       casino: { roleId: "", categoryId: "", channels: {}, minBet: 10, maxBet: 5000 }, // /casino (server coins only)
-      recruit: { open: true, positions: RC_DEFAULT_POSITIONS(), ranks: [], recruiters: [], baseRoleId: "", reviewChannelId: "", promoChannelId: "", panelChannelId: "", categoryId: "", panels: [], panel: { title: "", description: "", image: "" }, minAccountDays: 30, minServerDays: 3, minLevel: 5, maxWarns: 2, cooldownDays: 14 }, // /recrutement
+      recruit: { open: true, positions: RC_DEFAULT_POSITIONS(), ranks: [], recruiters: [], baseRoleId: "", reviewChannelId: "", promoChannelId: "", panelChannelId: "", categoryId: "", panels: [], panel: { title: "", description: "", image: "" }, minAccountDays: 30, minServerDays: 3, minLevel: 5, maxWarns: 2, cooldownDays: 0, noWait: true }, // /recrutement (cooldownDays: 0 = apply again at once)
       invites: { channelId: "", message: "", leave: "", fakeDays: 7 }, // /invites salon: who invited each newcomer
       prefix: { char: "." }, // commands written with a prefix: .ban, .rank…
       ticketsys: { seeded: false, types: [], panel: { title: "", description: "", color: "", image: "", style: "buttons" }, panels: [] }, // /ticket: the server's own kinds of tickets
@@ -4606,6 +4606,10 @@ const tools = (() => {
       for (const k of ["ranks", "recruiters", "panels"]) if (!Array.isArray(rc[k])) rc[k] = [];
       if (!Array.isArray(rc.positions)) rc.positions = RC_DEFAULT_POSITIONS();
       rc.positions = rc.positions.filter((x) => x && x.id && x.name).map((x) => ({ emoji: "📋", description: "", roleId: "", open: true, ...x, questions: Array.isArray(x.questions) ? x.questions.filter((q) => q && q.label).slice(0, 5) : [] }));
+      if (!rc.noWait) {
+        rc.cooldownDays = 0; // no waiting time any more before applying again
+        rc.noWait = true;
+      }
       rc.panel = { ...base.cfg.recruit.panel, ...(rc.panel && typeof rc.panel === "object" ? rc.panel : {}) };
       next.recruit = { ...base.recruit, ...(raw.recruit || {}) };
       for (const k of ["apps", "last", "history", "blacklist"]) if (!next.recruit[k] || typeof next.recruit[k] !== "object") next.recruit[k] = {};
