@@ -4692,6 +4692,23 @@ const tools = (() => {
   };
 
   const cooldown = new Map();
+  /* why a level role cannot be given ("" = it can) */
+  function rewardProblem(guild, roleId) {
+    const role = guild?.roles?.cache?.get?.(roleId);
+    if (!role) return guild?.roles?.cache?.size ? t("ce rôle a été supprimé", "this role was deleted") : "";
+    const me = guild.members?.me;
+    if (me?.permissions?.has && !me.permissions.has(P.ManageRoles)) return t("le bot n'a pas la permission « Gérer les rôles »", "the bot lacks Manage Roles");
+    if (me?.roles?.highest?.comparePositionTo && me.roles.highest.comparePositionTo(role) <= 0) return t("ce rôle est au-dessus du rôle du bot", "this role is above the bot's role");
+    if (role.managed) return t("c'est le rôle d'un bot", "it is a bot's role");
+    return "";
+  }
+  const rewardWarned = new Map(); // role id -> last warning time
+  function warnReward(guild, roleId, why) {
+    if (Date.now() - (rewardWarned.get(roleId) || 0) < 3_600_000) return;
+    rewardWarned.set(roleId, Date.now());
+    console.error(`⚠️ Level role ${roleId} not given: ${why}`);
+    log(guild, t(`⚠️ Je n'arrive pas à donner le rôle de niveau <@&${roleId}> : **${why}**. Vérifie avec \`/levels rewards\`.`, `⚠️ I cannot give the level role <@&${roleId}>: ${why}.`), 0xf1c40f);
+  }
   async function giveRewards(member, level) {
     const cfg = db.cfg.levels;
     const eligible = cfg.rewards.filter((r) => r.level <= level);
@@ -4699,7 +4716,12 @@ const tools = (() => {
     const keep = cfg.stack ? eligible.map((r) => r.roleId) : eligible.length ? [eligible[eligible.length - 1].roleId] : [];
     for (const roleId of keep) {
       if (member.roles.cache.has(roleId)) continue;
-      await member.roles.add(roleId, "level reward").catch(() => {});
+      const why = rewardProblem(member.guild, roleId);
+      if (why) {
+        warnReward(member.guild, roleId, why);
+        continue;
+      }
+      await Promise.resolve(member.roles.add(roleId, "level reward")).catch((e) => warnReward(member.guild, roleId, e?.message || "erreur"));
     }
     if (!cfg.stack) {
       for (const r of cfg.rewards) {
@@ -5046,6 +5068,7 @@ const tools = (() => {
           )
           .addSubcommand((s) => s.setName("reward-remove").setDescription(t("Retirer la récompense d'un niveau", "Remove the reward of a level")).addIntegerOption((o) => o.setName("niveau").setDescription("Niveau").setRequired(true)))
           .addSubcommand((s) => s.setName("rewards").setDescription(t("Voir les récompenses", "List the rewards")))
+          .addSubcommand((s) => s.setName("rewards-sync").setDescription(t("Redonner les rôles de niveau à tous les membres selon leur niveau", "Give the level roles to every member again")))
           .addSubcommand((s) => s.setName("roles-create").setDescription(t("Créer les rôles de niveau (Nouveau, Sigma, Roi...)", "Create the level roles (Newbie, Sigma, King...)")))
           .addSubcommand((s) => s.setName("roles-delete").setDescription(t("Supprimer les rôles de niveau créés par le bot", "Delete the level roles the bot created")))
           .addSubcommand((s) => s.setName("stack").setDescription(t("Garder tous les rôles de niveau, ou seulement le plus haut", "Keep every level role, or only the highest")))
@@ -5755,8 +5778,29 @@ const tools = (() => {
       save();
       return reply(i, before === cfg.rewards.length ? no(t("Aucune récompense à ce niveau.", "No reward at that level.")) : ok(t("Récompense retirée.", "Reward removed.")));
     }
+    if (sub === "rewards-sync") {
+      if (!cfg.rewards.length) return reply(i, no(t("Aucune récompense de niveau : `/levels reward-add` d'abord.", "No level reward yet.")));
+      await i.deferReply({ flags: ephemeral });
+      const all = await Promise.resolve(i.guild.members.fetch()).catch(() => null);
+      let done = 0;
+      for (const m of all?.values?.() || []) {
+        if (m.user?.bot || !db.xp[m.id]) continue;
+        const before = [...(m.roles?.cache?.keys?.() || [])].length;
+        await giveRewards(m, levelOf(db.xp[m.id]).level);
+        if ([...(m.roles?.cache?.keys?.() || [])].length !== before) done++;
+      }
+      const bad = cfg.rewards.filter((r) => rewardProblem(i.guild, r.roleId));
+      return i.editReply(bad.length ? no(t(`Rôles redonnés à ${done} membre(s), mais **${bad.length}** rôle(s) ne peuvent pas être donnés : regarde \`/levels rewards\`.`, "Some roles cannot be given.")) : ok(t(`Rôles de niveau vérifiés : ${done} membre(s) mis à jour.`, `Level roles checked: ${done} member(s) updated.`)));
+    }
     if (sub === "rewards") {
-      const text = cfg.rewards.length ? cfg.rewards.map((r) => `${t("Niveau", "Level")} **${r.level}** → <@&${r.roleId}>`).join("\n") : t("Aucune récompense. Ajoute-en avec `/levels reward-add`.", "No rewards. Add one with `/levels reward-add`.");
+      const text = cfg.rewards.length
+        ? cfg.rewards
+            .map((r) => {
+              const why = rewardProblem(i.guild, r.roleId);
+              return `${why ? "❌" : "✅"} ${t("Niveau", "Level")} **${r.level}** → <@&${r.roleId}>${why ? ` · **${why}**` : ""}`;
+            })
+            .join("\n") + t("\n\n-# ❌ = ce rôle ne peut pas être donné : corrige le problème, puis `/levels rewards-sync` redonne les rôles à tout le monde.", "")
+        : t("Aucune récompense. Ajoute-en avec `/levels reward-add`.", "No rewards. Add one with `/levels reward-add`.");
       return i.reply({ embeds: [embed().setTitle(t("🎁 Récompenses de niveau", "🎁 Level rewards")).setDescription(text)], flags: ephemeral, allowedMentions: { parse: [] } });
     }
     if (sub === "channel") {
