@@ -5411,7 +5411,6 @@ const tools = (() => {
         const mise = (o) => o.setName("mise").setDescription(t("Combien de pièces tu mises", "How many coins you bet")).setRequired(true).setMinValue(1);
         return cmd("casino", t("Casino avec les pièces du serveur : accès, jeux, panel", "Casino with the server's coins"))
           .addSubcommand((s) => s.setName("slots").setDescription(t("🎰 Machine à sous", "🎰 Slots")).addIntegerOption(mise))
-          .addSubcommand((s) => s.setName("pileouface").setDescription(t("🪙 Pile ou face (×2)", "🪙 Heads or tails")).addIntegerOption(mise).addStringOption((o) => o.setName("choix").setDescription(t("Pile ou face", "Heads or tails")).setRequired(true).addChoices({ name: "pile", value: "pile" }, { name: "face", value: "face" })))
           .addSubcommand((s) => s.setName("des").setDescription(t("🎲 Dés contre le casino (×2)", "🎲 Dice against the casino")).addIntegerOption(mise))
           .addSubcommand((s) => s.setName("roulette").setDescription(t("🎡 Roulette (couleur ×2, numéro ×36)", "🎡 Roulette")).addIntegerOption(mise).addStringOption((o) => o.setName("pari").setDescription(t("Sur quoi tu paries", "Your bet")).setRequired(true).addChoices({ name: t("🔴 rouge", "🔴 red"), value: "rouge" }, { name: t("⚫ noir", "⚫ black"), value: "noir" }, { name: t("pair", "even"), value: "pair" }, { name: t("impair", "odd"), value: "impair" }, { name: t("un numéro (×36)", "a number (×36)"), value: "numero" })).addIntegerOption((o) => o.setName("numero").setDescription(t("Le numéro (0 à 36) si tu paries sur un numéro", "The number")).setMinValue(0).setMaxValue(36)))
           .addSubcommand((s) => s.setName("blackjack").setDescription(t("🃏 Blackjack contre le casino (×2, blackjack ×2,5)", "🃏 Blackjack")).addIntegerOption(mise))
@@ -7528,7 +7527,7 @@ const tools = (() => {
       [t("📋 Staff", "📋 Staff"), "`/staff liste` · staff : `/staff promouvoir` `/staff retrograder` `/staff virer` `/staff historique`"],
       [t("📋 Recrutement (admin)", "📋 Recruitment (admin)"), "`/recrutement setup` `/recrutement conditions` `/recrutement question` `/recrutement recruteurs` `/recrutement ouvrir` `/recrutement fermer`", P.ManageGuild],
       [t("⭐ Vouches", "⭐ Vouches"), "`/vouch` `/vouches voir` `/vouches top`"],
-      [t("🎰 Casino", "🎰 Casino"), "`/casino slots` `/casino blackjack` `/casino mines` `/casino plusoumoins` `/casino roue` `/casino roulette` `/casino des` `/casino pileouface` `/casino duel`"],
+      [t("🎰 Casino", "🎰 Casino"), "`/casino slots` `/casino blackjack` `/casino mines` `/casino plusoumoins` `/casino roue` `/casino roulette` `/casino des` `/casino duel`"],
       [t("🎵 Musique", "🎵 Music"), "`/musique jouer` `/musique pause` `/musique passer` `/musique volume` `/musique file` `/musique stop`"],
       [t("🎉 Fun et outils", "🎉 Fun and tools"), "`/poll` `/suggest` `/8ball` `/coinflip` `/dice` `/avatar` `/userinfo` `/serverinfo` `/ping`"],
       [t("🔊 Ton vocal", "🔊 Your voice channel"), t("Rejoins « ➕ Créer ton vocal » : les boutons pour le gérer sont dans le chat du vocal", "Join \"➕ Create your voice\": the buttons to manage it are in the room's chat")],
@@ -11460,7 +11459,7 @@ const tools = (() => {
   function casinoPanelBody() {
     const e = embed(0xf1c40f)
       .setTitle(t("🎰  CASINO AZARI", "🎰  AZARI CASINO"))
-      .setDescription(t("Clique sur le bouton pour **entrer au casino** : tu reçois le rôle **Accès Casino** et les salons du casino apparaissent.\n\n🎰 Slots · 🃏 Blackjack · 💣 Mines · 🔼🔽 Plus ou moins · 🎡 Roue · 🎯 Roulette · 🎲 Dés · 🪙 Pile ou face · ⚔️ Duels\n\nOn joue avec les **pièces du serveur** (`/coins`), jamais avec de l'argent réel.\nReclique pour sortir du casino.", "Press the button to enter the casino: you get the Casino Access role and the casino channels appear."));
+      .setDescription(t("Clique sur le bouton pour **entrer au casino** : tu reçois le rôle **Accès Casino** et les salons du casino apparaissent.\n\n🎰 Slots · 🃏 Blackjack · 💣 Mines · 🔼🔽 Plus ou moins · 🎡 Roue · 🎯 Roulette · 🎲 Dés · ⚔️ Duels\n\nOn joue avec les **pièces du serveur** (`/coins`), jamais avec de l'argent réel.\nReclique pour sortir du casino.", "Press the button to enter the casino: you get the Casino Access role and the casino channels appear."));
     return { embeds: [e], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("cs:enter").setLabel(t("Entrer au casino", "Enter the casino")).setEmoji("🎰").setStyle(ButtonStyle.Success))] };
   }
   async function casinoEnter(i) {
@@ -11499,11 +11498,6 @@ const tools = (() => {
       const mult = three ? CS_SLOTS.find(([s]) => s === reels[0])[2] : two ? 1.2 : 0;
       return { mult, show: `**[ ${reels.join(" | ")} ]**`, line: three ? t(`TRIPLE ${reels[0]} ! ×${mult}`, `TRIPLE ×${mult}`) : two ? t("Une paire : ×1,2", "A pair: ×1.2") : t("Rien cette fois…", "Nothing this time…") };
     }
-    if (game === "pileouface") {
-      const side = Math.random() < 0.48 ? opts.choix : opts.choix === "pile" ? "face" : "pile";
-      const win = side === opts.choix;
-      return { mult: win ? 2 : 0, show: `🪙 **${side.toUpperCase()}**`, line: win ? t("Gagné ! ×2", "Won! ×2") : t("Perdu…", "Lost…") };
-    }
     if (game === "des") {
       const me = 1 + Math.floor(Math.random() * 6), bot = 1 + Math.floor(Math.random() * 6);
       const mult = me > bot ? 2 : me === bot ? 1 : 0;
@@ -11517,7 +11511,7 @@ const tools = (() => {
     const mult = win ? (p === "numero" ? 36 : 2) : 0;
     return { mult, show: `🎡 ${colour} **${n}**`, line: win ? t(`Gagné ! ×${mult}`, `Won! ×${mult}`) : t("Perdu…", "Lost…") };
   }
-  const CS_GAME_NAMES = { slots: t("🎰 Machine à sous", "🎰 Slots"), pileouface: t("🪙 Pile ou face", "🪙 Heads or tails"), des: t("🎲 Dés", "🎲 Dice"), roulette: t("🎡 Roulette", "🎡 Roulette") };
+  const CS_GAME_NAMES = { slots: t("🎰 Machine à sous", "🎰 Slots"), des: t("🎲 Dés", "🎲 Dice"), roulette: t("🎡 Roulette", "🎡 Roulette") };
   async function makeCasino(guild) {
     const cfg = CS();
     let role = cfg.roleId && (await Promise.resolve(guild.roles.fetch?.(cfg.roleId)).catch(() => null));
@@ -11540,7 +11534,7 @@ const tools = (() => {
       made++;
       if (key === "rules")
         await ch
-          .send({ embeds: [embed(0xf1c40f).setTitle(t("📜  Règles du casino", "📜  Casino rules")).setDescription(t(`• On joue avec les **pièces du serveur** (\`/coins\`), **jamais d'argent réel**.\n• Mise entre **${fmtCoins(cfg.minBet)}** et **${fmtCoins(cfg.maxBet)}**.\n• Les jeux : \`/casino slots\`, \`blackjack\`, \`mines\`, \`plusoumoins\`, \`roue\`, \`roulette\`, \`des\`, \`pileouface\`, et \`duel\` contre un membre.\n• Les gros gains (×5 et plus) sont affichés dans <#${cfg.channels.wins || ch.id}>.\n• Joue pour le fun : si tu perds tout, \`/coins daily\` t'en redonne.`, "Play with the server's coins only, never real money."))] })
+          .send({ embeds: [embed(0xf1c40f).setTitle(t("📜  Règles du casino", "📜  Casino rules")).setDescription(t(`• On joue avec les **pièces du serveur** (\`/coins\`), **jamais d'argent réel**.\n• Mise entre **${fmtCoins(cfg.minBet)}** et **${fmtCoins(cfg.maxBet)}**.\n• Les jeux : \`/casino slots\`, \`blackjack\`, \`mines\`, \`plusoumoins\`, \`roue\`, \`roulette\`, \`des\`, et \`duel\` contre un membre.\n• Les gros gains (×5 et plus) sont affichés dans <#${cfg.channels.wins || ch.id}>.\n• Joue pour le fun : si tu perds tout, \`/coins daily\` t'en redonne.`, "Play with the server's coins only, never real money."))] })
           .catch(() => {});
     }
     save(true);
