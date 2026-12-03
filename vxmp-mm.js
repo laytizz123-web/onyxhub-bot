@@ -5414,6 +5414,11 @@ const tools = (() => {
           .addSubcommand((s) => s.setName("pileouface").setDescription(t("🪙 Pile ou face (×2)", "🪙 Heads or tails")).addIntegerOption(mise).addStringOption((o) => o.setName("choix").setDescription(t("Pile ou face", "Heads or tails")).setRequired(true).addChoices({ name: "pile", value: "pile" }, { name: "face", value: "face" })))
           .addSubcommand((s) => s.setName("des").setDescription(t("🎲 Dés contre le casino (×2)", "🎲 Dice against the casino")).addIntegerOption(mise))
           .addSubcommand((s) => s.setName("roulette").setDescription(t("🎡 Roulette (couleur ×2, numéro ×36)", "🎡 Roulette")).addIntegerOption(mise).addStringOption((o) => o.setName("pari").setDescription(t("Sur quoi tu paries", "Your bet")).setRequired(true).addChoices({ name: t("🔴 rouge", "🔴 red"), value: "rouge" }, { name: t("⚫ noir", "⚫ black"), value: "noir" }, { name: t("pair", "even"), value: "pair" }, { name: t("impair", "odd"), value: "impair" }, { name: t("un numéro (×36)", "a number (×36)"), value: "numero" })).addIntegerOption((o) => o.setName("numero").setDescription(t("Le numéro (0 à 36) si tu paries sur un numéro", "The number")).setMinValue(0).setMaxValue(36)))
+          .addSubcommand((s) => s.setName("blackjack").setDescription(t("🃏 Blackjack contre le casino (×2, blackjack ×2,5)", "🃏 Blackjack")).addIntegerOption(mise))
+          .addSubcommand((s) => s.setName("mines").setDescription(t("💣 Ouvre des cases sans tomber sur une mine, encaisse quand tu veux", "💣 Mines")).addIntegerOption(mise).addIntegerOption((o) => o.setName("mines").setDescription(t("Nombre de mines (3 par défaut : plus = plus risqué, plus de gain)", "Number of mines")).setMinValue(1).setMaxValue(15)))
+          .addSubcommand((s) => s.setName("plusoumoins").setDescription(t("🔼🔽 La prochaine carte est plus haute ou plus basse ? Enchaîne et encaisse", "🔼🔽 Higher or lower")).addIntegerOption(mise))
+          .addSubcommand((s) => s.setName("roue").setDescription(t("🎡 Roue de la fortune (jusqu'à ×5)", "🎡 Wheel of fortune")).addIntegerOption(mise))
+          .addSubcommand((s) => s.setName("duel").setDescription(t("⚔️ Défie un membre à pile ou face : le gagnant prend tout", "⚔️ Duel a member")).addUserOption((o) => o.setName("adversaire").setDescription(t("Le membre défié", "The member")).setRequired(true)).addIntegerOption(mise))
           .addSubcommand((s) => s.setName("setup").setDescription(t("Créer le rôle, la catégorie, les salons et poster le panel", "Make the role, category, channels and post the panel")).addChannelOption((o) => o.setName("salon").setDescription(t("Où poster le panel (vide = ici)", "Where to post the panel")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
           .addSubcommand((s) => s.setName("panel").setDescription(t("Reposter le panel d'accès", "Post the access panel again")).addChannelOption((o) => o.setName("salon").setDescription(t("Où (vide = ici)", "Where")).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
           .addSubcommand((s) => s.setName("reglages").setDescription(t("Mise minimum et maximum", "Minimum and maximum bet")).addIntegerOption((o) => o.setName("mise_min").setDescription(t("Mise minimum", "Minimum bet")).setMinValue(1)).addIntegerOption((o) => o.setName("mise_max").setDescription(t("Mise maximum", "Maximum bet")).setMinValue(1)));
@@ -7523,7 +7528,7 @@ const tools = (() => {
       [t("📋 Staff", "📋 Staff"), "`/staff liste` · staff : `/staff promouvoir` `/staff retrograder` `/staff virer` `/staff historique`"],
       [t("📋 Recrutement (admin)", "📋 Recruitment (admin)"), "`/recrutement setup` `/recrutement conditions` `/recrutement question` `/recrutement recruteurs` `/recrutement ouvrir` `/recrutement fermer`", P.ManageGuild],
       [t("⭐ Vouches", "⭐ Vouches"), "`/vouch` `/vouches voir` `/vouches top`"],
-      [t("🎰 Casino", "🎰 Casino"), "`/casino slots` `/casino pileouface` `/casino des` `/casino roulette`"],
+      [t("🎰 Casino", "🎰 Casino"), "`/casino slots` `/casino blackjack` `/casino mines` `/casino plusoumoins` `/casino roue` `/casino roulette` `/casino des` `/casino pileouface` `/casino duel`"],
       [t("🎵 Musique", "🎵 Music"), "`/musique jouer` `/musique pause` `/musique passer` `/musique volume` `/musique file` `/musique stop`"],
       [t("🎉 Fun et outils", "🎉 Fun and tools"), "`/poll` `/suggest` `/8ball` `/coinflip` `/dice` `/avatar` `/userinfo` `/serverinfo` `/ping`"],
       [t("🔊 Ton vocal", "🔊 Your voice channel"), t("Rejoins « ➕ Créer ton vocal » : les boutons pour le gérer sont dans le chat du vocal", "Join \"➕ Create your voice\": the buttons to manage it are in the room's chat")],
@@ -11455,7 +11460,7 @@ const tools = (() => {
   function casinoPanelBody() {
     const e = embed(0xf1c40f)
       .setTitle(t("🎰  CASINO AZARI", "🎰  AZARI CASINO"))
-      .setDescription(t("Clique sur le bouton pour **entrer au casino** : tu reçois le rôle **Accès Casino** et les salons du casino apparaissent.\n\n🎰 Machine à sous · 🪙 Pile ou face · 🎲 Dés · 🎡 Roulette\n\nOn joue avec les **pièces du serveur** (`/coins`), jamais avec de l'argent réel.\nReclique pour sortir du casino.", "Press the button to enter the casino: you get the Casino Access role and the casino channels appear."));
+      .setDescription(t("Clique sur le bouton pour **entrer au casino** : tu reçois le rôle **Accès Casino** et les salons du casino apparaissent.\n\n🎰 Slots · 🃏 Blackjack · 💣 Mines · 🔼🔽 Plus ou moins · 🎡 Roue · 🎯 Roulette · 🎲 Dés · 🪙 Pile ou face · ⚔️ Duels\n\nOn joue avec les **pièces du serveur** (`/coins`), jamais avec de l'argent réel.\nReclique pour sortir du casino.", "Press the button to enter the casino: you get the Casino Access role and the casino channels appear."));
     return { embeds: [e], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("cs:enter").setLabel(t("Entrer au casino", "Enter the casino")).setEmoji("🎰").setStyle(ButtonStyle.Success))] };
   }
   async function casinoEnter(i) {
@@ -11535,12 +11540,301 @@ const tools = (() => {
       made++;
       if (key === "rules")
         await ch
-          .send({ embeds: [embed(0xf1c40f).setTitle(t("📜  Règles du casino", "📜  Casino rules")).setDescription(t(`• On joue avec les **pièces du serveur** (\`/coins\`), **jamais d'argent réel**.\n• Mise entre **${fmtCoins(cfg.minBet)}** et **${fmtCoins(cfg.maxBet)}**.\n• Les jeux : \`/casino slots\`, \`/casino pileouface\`, \`/casino des\`, \`/casino roulette\`.\n• Les gros gains (×5 et plus) sont affichés dans <#${cfg.channels.wins || ch.id}>.\n• Joue pour le fun : si tu perds tout, \`/coins daily\` t'en redonne.`, "Play with the server's coins only, never real money."))] })
+          .send({ embeds: [embed(0xf1c40f).setTitle(t("📜  Règles du casino", "📜  Casino rules")).setDescription(t(`• On joue avec les **pièces du serveur** (\`/coins\`), **jamais d'argent réel**.\n• Mise entre **${fmtCoins(cfg.minBet)}** et **${fmtCoins(cfg.maxBet)}**.\n• Les jeux : \`/casino slots\`, \`blackjack\`, \`mines\`, \`plusoumoins\`, \`roue\`, \`roulette\`, \`des\`, \`pileouface\`, et \`duel\` contre un membre.\n• Les gros gains (×5 et plus) sont affichés dans <#${cfg.channels.wins || ch.id}>.\n• Joue pour le fun : si tu perds tout, \`/coins daily\` t'en redonne.`, "Play with the server's coins only, never real money."))] })
           .catch(() => {});
     }
     save(true);
     return { role, cat, made };
   }
+  /* ---------- more casino games: blackjack, mines, higher or lower, the wheel, and duels between members ---------- */
+  const csGames = new Map(); // game id -> the game being played (in memory: a game lasts a few minutes)
+  const CS_EDGE = 0.97; // the casino keeps 3 %
+  const csId = () => Math.random().toString(36).slice(2, 9);
+  const csWin = async (i, game, gain, mult) => {
+    const cfg = CS();
+    if (mult >= 5 && cfg.channels.wins) {
+      const ch = await Promise.resolve(i.guild.channels.fetch?.(cfg.channels.wins)).catch(() => null);
+      ch?.send?.({ embeds: [embed(0xf1c40f).setDescription(t(`🏆 ${i.user} vient de gagner **${fmtCoins(gain)}** au ${game} (×${mult.toFixed(2).replace(/\.00$/, "")}) !`, `🏆 ${i.user} won ${gain}!`))], allowedMentions: { parse: [] } }).catch(() => {});
+    }
+  };
+  const csFoot = (bet, uid) => t(`Mise : ${bet} · Solde : ${coinsOf(uid)} pièces`, `Bet: ${bet} · Balance: ${coinsOf(uid)}`);
+  const csEnd = (g) => {
+    clearTimeout(g.timer);
+    csGames.delete(g.id);
+  };
+  /* a game left alone is finished for the player after 2 minutes (as if they stopped there) */
+  const csArm = (g, onIdle) => {
+    clearTimeout(g.timer);
+    g.timer = setTimeout(() => onIdle().catch?.(() => {}), 120_000);
+    g.timer.unref?.();
+  };
+  /* ---- blackjack ---- */
+  const CARD = () => {
+    const r = 1 + Math.floor(Math.random() * 13);
+    return { r, s: "♠♥♦♣"[Math.floor(Math.random() * 4)] };
+  };
+  const cardTxt = (c) => `\`${{ 1: "A", 11: "J", 12: "Q", 13: "K" }[c.r] || c.r}${c.s}\``;
+  const handVal = (h) => {
+    let v = 0, aces = 0;
+    for (const c of h) {
+      if (c.r === 1) {
+        aces++;
+        v += 11;
+      } else v += Math.min(10, c.r);
+    }
+    while (v > 21 && aces--) v -= 10;
+    return v;
+  };
+  function bjBody(g, over = "", mult = null) {
+    const hide = !over;
+    const dealer = hide ? `${cardTxt(g.dealer[0])} \`??\`` : g.dealer.map(cardTxt).join(" ");
+    const e = embed(over ? (mult > 1 ? 0x57f287 : mult === 1 ? 0xf1c40f : 0xed4245) : 0x2b2d31)
+      .setTitle(t("🃏  Blackjack", "🃏  Blackjack"))
+      .addFields({ name: t(`Toi · ${handVal(g.hand)}`, `You · ${handVal(g.hand)}`), value: g.hand.map(cardTxt).join(" "), inline: true }, { name: t(`Casino · ${hide ? "?" : handVal(g.dealer)}`, `Casino · ${hide ? "?" : handVal(g.dealer)}`), value: dealer, inline: true })
+      .setFooter({ text: csFoot(g.bet, g.user) });
+    if (over) e.setDescription(`**${over}**${mult !== null ? `\n${mult > 1 ? `+${fmtCoins(Math.floor(g.bet * mult) - g.bet)}` : mult === 1 ? t("Mise rendue", "Bet back") : `−${fmtCoins(g.bet)}`}` : ""}`);
+    const rows = over
+      ? []
+      : [
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`cg:bj:hit:${g.id}`).setLabel(t("Tirer", "Hit")).setEmoji("➕").setStyle(ButtonStyle.Primary),
+            new ButtonBuilder().setCustomId(`cg:bj:stand:${g.id}`).setLabel(t("Rester", "Stand")).setEmoji("✋").setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(`cg:bj:double:${g.id}`).setLabel(t("Doubler", "Double")).setEmoji("💰").setStyle(ButtonStyle.Success).setDisabled(g.hand.length !== 2 || coinsOf(g.user) < g.bet)
+          ),
+        ];
+    return { embeds: [e], components: rows };
+  }
+  async function bjFinish(g, i) {
+    csEnd(g);
+    while (handVal(g.dealer) < 17) g.dealer.push(CARD());
+    const me = handVal(g.hand), them = handVal(g.dealer);
+    const natural = g.hand.length === 2 && me === 21;
+    let mult, line;
+    if (me > 21) [mult, line] = [0, t("Tu dépasses 21…", "Bust…")];
+    else if (them > 21) [mult, line] = [natural ? 2.5 : 2, t("Le casino dépasse 21 : gagné !", "The casino busts: you win!")];
+    else if (me > them) [mult, line] = [natural ? 2.5 : 2, natural ? t("BLACKJACK !", "BLACKJACK!") : t("Gagné !", "You win!")];
+    else if (me === them) [mult, line] = [1, t("Égalité", "Push")];
+    else [mult, line] = [0, t("Le casino gagne…", "The casino wins…")];
+    const gain = Math.floor(g.bet * mult);
+    if (gain) addCoins(g.user, gain);
+    const body = bjBody(g, line, mult);
+    if (i) await i.update(body).catch(() => {});
+    else await g.msg?.edit?.(body).catch(() => {});
+    if (i) await csWin(i, "blackjack", gain, mult);
+  }
+  /* ---- mines ---- */
+  const MINE_CELLS = 20;
+  const minesMult = (mines, found) => {
+    let m = 1;
+    for (let k = 0; k < found; k++) m *= (MINE_CELLS - k) / (MINE_CELLS - mines - k);
+    return found ? m * CS_EDGE : 1;
+  };
+  function minesBody(g, over = "") {
+    const mult = minesMult(g.mines, g.open.size);
+    const e = embed(over ? (g.boom ? 0xed4245 : 0x57f287) : 0x2b2d31)
+      .setTitle(t(`💣  Mines · ${g.mines} mine(s)`, `💣  Mines · ${g.mines} mine(s)`))
+      .setDescription(over ? `**${over}**` : t(`Ouvre des cases sans tomber sur une mine.\nGain actuel : **×${mult.toFixed(2)}** = **${fmtCoins(Math.floor(g.bet * mult))}** · prochaine case : ×${minesMult(g.mines, g.open.size + 1).toFixed(2)}`, `Open cells without hitting a mine. Now ×${mult.toFixed(2)}`))
+      .setFooter({ text: csFoot(g.bet, g.user) });
+    const rows = [];
+    for (let r = 0; r < 4; r++) {
+      const row = new ActionRowBuilder();
+      for (let c = 0; c < 5; c++) {
+        const k = r * 5 + c;
+        const shown = g.open.has(k) || over;
+        const isMine = g.bombs.has(k);
+        row.addComponents(new ButtonBuilder().setCustomId(`cg:mn:${k}:${g.id}`).setEmoji(shown ? (isMine ? (g.boom === k ? "💥" : "💣") : "💎") : "⬛").setStyle(shown ? (isMine ? ButtonStyle.Danger : ButtonStyle.Success) : ButtonStyle.Secondary).setDisabled(Boolean(over) || g.open.has(k)));
+      }
+      rows.push(row);
+    }
+    if (!over) rows.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`cg:mn:cash:${g.id}`).setLabel(t(`Encaisser ${fmtCoins(Math.floor(g.bet * mult))}`, `Cash out ${Math.floor(g.bet * mult)}`)).setEmoji("💰").setStyle(ButtonStyle.Success).setDisabled(!g.open.size)));
+    return { embeds: [e], components: rows };
+  }
+  async function minesCash(g, i) {
+    csEnd(g);
+    const mult = minesMult(g.mines, g.open.size);
+    const gain = Math.floor(g.bet * mult);
+    addCoins(g.user, gain);
+    const body = minesBody(g, t(`Encaissé : ×${mult.toFixed(2)} → +${fmtCoins(gain - g.bet)}`, `Cashed out ×${mult.toFixed(2)}`));
+    if (i) await i.update(body).catch(() => {});
+    else await g.msg?.edit?.(body).catch(() => {});
+    if (i) await csWin(i, "mines", gain, mult);
+  }
+  /* ---- higher or lower ---- */
+  const hlMult = (card, up) => {
+    const win = up ? 13 - card : card - 1; // the same card loses
+    return win > 0 ? (13 / win) * CS_EDGE : 0;
+  };
+  function hlBody(g, over = "") {
+    const e = embed(over ? (g.lost ? 0xed4245 : 0x57f287) : 0x2b2d31)
+      .setTitle(t("🔼🔽  Plus ou moins", "🔼🔽  Higher or lower"))
+      .setDescription(`${t("Carte", "Card")} : **${cardTxt({ r: g.card, s: g.suit })}**${g.trail.length ? `\n-# ${g.trail.map((r) => cardTxt({ r, s: "·" })).join(" → ")}` : ""}\n\n${over ? `**${over}**` : t(`Gain actuel : **×${g.mult.toFixed(2)}** = **${fmtCoins(Math.floor(g.bet * g.mult))}**`, `Now ×${g.mult.toFixed(2)}`)}`)
+      .setFooter({ text: csFoot(g.bet, g.user) });
+    const up = hlMult(g.card, true), down = hlMult(g.card, false);
+    const rows = over
+      ? []
+      : [
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`cg:hl:up:${g.id}`).setLabel(t(`Plus haut ×${up.toFixed(2)}`, `Higher ×${up.toFixed(2)}`)).setEmoji("🔼").setStyle(ButtonStyle.Primary).setDisabled(!up),
+            new ButtonBuilder().setCustomId(`cg:hl:down:${g.id}`).setLabel(t(`Plus bas ×${down.toFixed(2)}`, `Lower ×${down.toFixed(2)}`)).setEmoji("🔽").setStyle(ButtonStyle.Primary).setDisabled(!down),
+            new ButtonBuilder().setCustomId(`cg:hl:cash:${g.id}`).setLabel(t("Encaisser", "Cash out")).setEmoji("💰").setStyle(ButtonStyle.Success).setDisabled(g.mult <= 1)
+          ),
+        ];
+    return { embeds: [e], components: rows };
+  }
+  async function hlCash(g, i) {
+    csEnd(g);
+    const gain = Math.floor(g.bet * g.mult);
+    addCoins(g.user, gain);
+    const body = hlBody(g, t(`Encaissé : ×${g.mult.toFixed(2)} → +${fmtCoins(gain - g.bet)}`, `Cashed out ×${g.mult.toFixed(2)}`));
+    if (i) await i.update(body).catch(() => {});
+    else await g.msg?.edit?.(body).catch(() => {});
+    if (i) await csWin(i, "plus ou moins", gain, g.mult);
+  }
+  /* ---- the wheel ---- */
+  const WHEEL = [0, 1.5, 0, 2, 0.5, 0, 1.2, 0, 3, 0.5, 0, 1.5, 0, 0.5, 0.5, 1.2, 1.2, 0, 5, 0.5]; // 20 slices, about 0.96 back on average
+  /* the buttons of every new game */
+  async function csButton(i, game, action, id) {
+    if (game === "duel") return duelButton(i, action, id);
+    const g = csGames.get(id);
+    if (!g) return i.update({ components: [] }).catch(() => reply(i, no(t("Cette partie est terminée.", "This game is over."))));
+    if (g.user !== i.user.id) return reply(i, no(t("Ce n'est pas ta partie : lance la tienne avec `/casino`.", "This is not your game.")));
+    if (game === "bj") {
+      if (action === "double") {
+        if (g.hand.length !== 2 || coinsOf(g.user) < g.bet) return reply(i, no(t("Tu ne peux plus doubler.", "You cannot double any more.")));
+        addCoins(g.user, -g.bet);
+        g.bet *= 2;
+        g.hand.push(CARD());
+        return bjFinish(g, i);
+      }
+      if (action === "hit") {
+        g.hand.push(CARD());
+        if (handVal(g.hand) >= 21) return bjFinish(g, i);
+        csArm(g, () => bjFinish(g, null));
+        return i.update(bjBody(g));
+      }
+      return bjFinish(g, i);
+    }
+    if (game === "mn") {
+      if (action === "cash") return g.open.size ? minesCash(g, i) : reply(i, no(t("Ouvre au moins une case.", "Open at least one cell.")));
+      const k = Number(action);
+      if (g.bombs.has(k)) {
+        csEnd(g);
+        g.boom = k;
+        return i.update(minesBody(g, t(`💥 BOUM ! Tu perds ${fmtCoins(g.bet)}`, `💥 BOOM! You lose ${g.bet}`)));
+      }
+      g.open.add(k);
+      if (g.open.size === MINE_CELLS - g.mines) return minesCash(g, i); // every safe cell found
+      csArm(g, () => minesCash(g, null));
+      return i.update(minesBody(g));
+    }
+    if (game === "hl") {
+      if (action === "cash") return hlCash(g, i);
+      const next = 1 + Math.floor(Math.random() * 13);
+      const up = action === "up";
+      const m = hlMult(g.card, up);
+      g.trail.push(g.card);
+      const ok = up ? next > g.card : next < g.card;
+      g.card = next;
+      g.suit = "♠♥♦♣"[Math.floor(Math.random() * 4)];
+      if (!ok) {
+        csEnd(g);
+        g.lost = true;
+        return i.update(hlBody(g, t(`Raté ! Tu perds ${fmtCoins(g.bet)}`, `Missed! You lose ${g.bet}`)));
+      }
+      g.mult *= m;
+      if (g.trail.length >= 10) return hlCash(g, i); // 10 in a row: the casino pays
+      csArm(g, () => hlCash(g, null));
+      return i.update(hlBody(g));
+    }
+  }
+  /* ---- duel: two members, one coin, the winner takes everything (the casino takes nothing) ---- */
+  async function duelButton(i, action, id) {
+    const d = csGames.get(id);
+    if (!d) return i.update({ components: [] }).catch(() => reply(i, no(t("Ce duel n'existe plus.", "This duel is gone."))));
+    if (action === "no") {
+      if (i.user.id !== d.to && i.user.id !== d.from) return reply(i, no(t("Ce duel ne te concerne pas.", "Not your duel.")));
+      csEnd(d);
+      return i.update({ content: t(`❌ Duel annulé par ${i.user}.`, `❌ Duel cancelled by ${i.user}.`), embeds: [], components: [], allowedMentions: { parse: [] } });
+    }
+    if (i.user.id !== d.to) return reply(i, no(t("Seule la personne défiée peut accepter.", "Only the challenged member can accept.")));
+    if (!i.member.roles.cache.has(CS().roleId)) return reply(i, no(t("Entre d'abord au casino avec le bouton 🎰 du panel.", "Enter the casino first.")));
+    if (coinsOf(d.to) < d.bet) return reply(i, no(t(`Il te faut ${fmtCoins(d.bet)}.`, `You need ${d.bet}.`)));
+    if (coinsOf(d.from) < d.bet) {
+      csEnd(d);
+      return i.update({ content: t("❌ Le lanceur du duel n'a plus assez de pièces.", "❌ The challenger lacks coins."), embeds: [], components: [] });
+    }
+    csEnd(d);
+    addCoins(d.from, -d.bet);
+    addCoins(d.to, -d.bet);
+    const win = Math.random() < 0.5 ? d.from : d.to;
+    addCoins(win, d.bet * 2);
+    const e = embed(0xf1c40f)
+      .setTitle(t("⚔️  Duel", "⚔️  Duel"))
+      .setDescription(t(`<@${d.from}> 🆚 <@${d.to}> · ${fmtCoins(d.bet)} chacun\n\n🪙 La pièce tourne… **<@${win}> gagne ${fmtCoins(d.bet * 2)}** !`, `<@${win}> wins ${d.bet * 2}!`));
+    return i.update({ content: "", embeds: [e], components: [], allowedMentions: { parse: [] } });
+  }
+  /* the new games, started from /casino */
+  async function csStart(i, sub, bet) {
+    const uid = i.user.id;
+    if (sub === "roue") {
+      addCoins(uid, -bet);
+      const k = Math.floor(Math.random() * WHEEL.length);
+      const mult = WHEEL[k];
+      const gain = Math.floor(bet * mult);
+      if (gain) addCoins(uid, gain);
+      const strip = (c) => [-2, -1, 0, 1, 2].map((d) => WHEEL[(c + d + WHEEL.length) % WHEEL.length]).map((m, j) => (j === 2 ? `**[×${m}]**` : `×${m}`)).join("  ");
+      await i.reply({ embeds: [embed(0x2b2d31).setTitle(t("🎡  Roue de la fortune", "🎡  Wheel of fortune")).setDescription(`⏳ ${strip(Math.floor(Math.random() * WHEEL.length))}`)] });
+      await new Promise((r) => setTimeout(r, 1200));
+      const e = embed(mult > 1 ? 0x57f287 : mult === 1 ? 0xf1c40f : 0xed4245)
+        .setTitle(t("🎡  Roue de la fortune", "🎡  Wheel of fortune"))
+        .setDescription(`🔻\n${strip(k)}\n\n${mult ? t(`**×${mult}** → ${gain - bet >= 0 ? "+" : "−"}${fmtCoins(Math.abs(gain - bet))}`, `×${mult}`) : t(`**×0** → −${fmtCoins(bet)}`, "×0")}`)
+        .setFooter({ text: csFoot(bet, uid) });
+      await i.editReply({ embeds: [e] }).catch(() => {});
+      return csWin(i, "roue de la fortune", gain, mult);
+    }
+    if (sub === "duel") {
+      const to = i.options.getUser("adversaire");
+      if (!to || to.bot || to.id === uid) return reply(i, no(t("Choisis un autre membre.", "Pick another member.")));
+      if (coinsOf(to.id) < bet) return reply(i, no(t(`<@${to.id}> n'a pas ${fmtCoins(bet)}.`, `${to} lacks ${bet}.`)));
+      const d = { id: csId(), from: uid, to: to.id, bet };
+      csGames.set(d.id, d);
+      csArm(d, async () => csEnd(d));
+      return i.reply({
+        content: `<@${to.id}>`,
+        embeds: [embed(0xf1c40f).setTitle(t("⚔️  Défi en duel", "⚔️  Duel challenge")).setDescription(t(`${i.user} te défie à pile ou face pour **${fmtCoins(bet)}** chacun.\nLe gagnant prend **${fmtCoins(bet * 2)}** !`, `${i.user} challenges you for ${bet} each.`)).setFooter({ text: t("Expire dans 2 minutes", "Expires in 2 minutes") })],
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`cg:duel:yes:${d.id}`).setLabel(t("Accepter", "Accept")).setEmoji("⚔️").setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`cg:duel:no:${d.id}`).setLabel(t("Refuser", "Decline")).setStyle(ButtonStyle.Danger))],
+        allowedMentions: { users: [to.id] },
+      });
+    }
+    addCoins(uid, -bet);
+    const g = { id: csId(), user: uid, bet };
+    csGames.set(g.id, g);
+    let body;
+    if (sub === "blackjack") {
+      Object.assign(g, { hand: [CARD(), CARD()], dealer: [CARD(), CARD()] });
+      if (handVal(g.hand) === 21) {
+        await i.reply(bjBody(g));
+        g.msg = await i.fetchReply?.().catch(() => null);
+        return bjFinish(g, null);
+      }
+      csArm(g, () => bjFinish(g, null));
+      body = bjBody(g);
+    } else if (sub === "mines") {
+      const n = i.options.getInteger("mines") || 3;
+      const bombs = new Set();
+      while (bombs.size < n) bombs.add(Math.floor(Math.random() * MINE_CELLS));
+      Object.assign(g, { mines: n, bombs, open: new Set() });
+      csArm(g, () => (g.open.size ? minesCash(g, null) : Promise.resolve(addCoins(uid, g.bet), csEnd(g))));
+      body = minesBody(g);
+    } else {
+      Object.assign(g, { card: 1 + Math.floor(Math.random() * 13), suit: "♠♥♦♣"[Math.floor(Math.random() * 4)], mult: 1, trail: [] });
+      csArm(g, () => hlCash(g, null));
+      body = hlBody(g);
+    }
+    await i.reply(body);
+    g.msg = await Promise.resolve(i.fetchReply?.()).catch(() => null);
+  }
+
   H.casino = async (i) => {
     const sub = i.options.getSubcommand();
     const cfg = CS();
@@ -11570,6 +11864,7 @@ const tools = (() => {
     const bet = i.options.getInteger("mise");
     const gate = casinoGate(i, bet);
     if (gate) return reply(i, no(gate));
+    if (["blackjack", "mines", "plusoumoins", "roue", "duel"].includes(sub)) return csStart(i, sub, bet);
     const opts = { choix: i.options.getString("choix"), pari: i.options.getString("pari"), numero: i.options.getInteger("numero") };
     if (sub === "roulette" && opts.pari === "numero" && (opts.numero === null || opts.numero < 0 || opts.numero > 36)) return reply(i, no(t("Choisis un `numero` entre 0 et 36.", "Pick a number from 0 to 36.")));
     addCoins(i.user.id, -bet);
@@ -12802,6 +13097,11 @@ const tools = (() => {
       if (i.isAutocomplete?.() && i.commandName === "ticket") return (await tkAutocomplete(i), true);
       if (i.isAutocomplete?.() && i.commandName === "backup") return (await backupAutocomplete(i), true);
       if (i.customId === "cs:enter") return (await casinoEnter(i), true);
+      if (typeof i.customId === "string" && i.customId.startsWith("cg:")) {
+        const [, game, action, id] = i.customId.split(":");
+        await csButton(i, game, action, id);
+        return true;
+      }
       if (typeof i.customId === "string" && i.customId.startsWith("pf:")) {
         const [, kind, a, b] = i.customId.split(":");
         await pfButton(i, kind, a, b);
